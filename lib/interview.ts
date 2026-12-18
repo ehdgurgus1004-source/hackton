@@ -10,6 +10,8 @@ export const FIRST_CHUNK_TIMEOUT_MS = 8000;
 export const OUT_OF_ROLE_MARK = "[역할밖]";
 export const OUT_OF_ROLE_ANSWER = "저는 이 동네에 사는 주민이라 그건 잘 몰라요. 제 생활에 대해 물어봐 주세요.";
 export const PERSONAL_INFO_MESSAGE = "개인정보는 쓰지 않아요";
+// 연결이 끊기거나 서버의 답을 읽지 못했을 때 학생 화면이 대신 보여 주는 고정 문장.
+export const CONNECTION_FALLBACK_ANSWER = "지금은 말이 잘 안 나오네요. 잠시 뒤에 다시 물어봐 주시겠어요?";
 
 // 전화번호, 주민등록번호처럼 보이는 숫자 묶음: 띄어쓰기·하이픈·점을 빼고 숫자가 9개 넘게 이어지면 막는다.
 export function looksLikePersonalNumber(text: string): boolean {
@@ -56,9 +58,8 @@ export function finalizeAnswer(raw: string): { text: string; outOfRole: boolean 
 }
 
 // 학생 화면과 서버가 주고받는 한 줄(줄마다 JSON).
-export type ResidentStreamEvent =
-  | { type: "delta"; text: string }
-  | { type: "done"; text: string; fallback: boolean };
+// 서버는 최종 검사를 마친 글만 done으로 보낸다. 글자가 찍히는 효과는 학생 화면이 만든다.
+export type ResidentStreamEvent = { type: "done"; text: string; fallback: boolean };
 
 // ── 수첩(14장 2단계) ─────────────────────────────────────────
 

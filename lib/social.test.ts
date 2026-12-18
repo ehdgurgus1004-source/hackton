@@ -72,11 +72,29 @@ describe("기록원의 답과 제출 조건", () => {
     expect(isSingleQuestion("왜죠? 어디서요?")).toBe(false);
   });
 
-  it("문제, 이유, 문제 목록이 모두 있어야 제출된다", () => {
+  it("문제, 토지이용, 이유, 문제 목록이 모두 있어야 제출된다", () => {
     const problem = { id: "p1", x: 3, y: 3, type: "교통" as const, evidence: "카드" };
-    expect(socialSubmitProblem({ problems: [], landuseReason: "a", problemList: "a" })).not.toBeNull();
-    expect(socialSubmitProblem({ problems: [problem], landuseReason: "", problemList: "a" })).not.toBeNull();
-    expect(socialSubmitProblem({ problems: [problem], landuseReason: "a", problemList: "" })).not.toBeNull();
-    expect(socialSubmitProblem({ problems: [problem], landuseReason: "a", problemList: "a" })).toBeNull();
+    const ok = { problems: [problem], landuse: { "3,3": "res" as const }, landuseReason: "a", problemList: "a" };
+    expect(socialSubmitProblem({ ...ok, problems: [] })).not.toBeNull();
+    expect(socialSubmitProblem({ ...ok, landuse: {} })).toContain("토지이용");
+    expect(socialSubmitProblem({ ...ok, landuseReason: "" })).not.toBeNull();
+    expect(socialSubmitProblem({ ...ok, problemList: "" })).not.toBeNull();
+    expect(socialSubmitProblem(ok)).toBeNull();
+  });
+
+  it("기록원 질문을 받았다면 답을 쓰고 고칠지 정해야 제출된다. 받지 않았으면 건너뛴다", () => {
+    const ok = {
+      problems: [{ id: "p1", x: 3, y: 3, type: "교통" as const, evidence: "카드" }],
+      landuse: { "3,3": "res" as const },
+      landuseReason: "a",
+      problemList: "a",
+    };
+    const turn = { question: "q?", fallback: true, answer: "", decision: null, askedAt: "" };
+    expect(socialSubmitProblem({ ...ok, recorder: {} })).toBeNull();
+    expect(socialSubmitProblem({ ...ok, recorder: { evidence: turn } })).toContain("답을 써");
+    expect(socialSubmitProblem({ ...ok, recorder: { evidence: { ...turn, answer: "카드를 봤다" } } })).toContain("정해");
+    const answered = { ...turn, answer: "카드를 봤다", decision: "keep" as const };
+    expect(socialSubmitProblem({ ...ok, recorder: { evidence: answered } })).toBeNull();
+    expect(socialSubmitProblem({ ...ok, recorder: { evidence: answered, map: turn } })).toContain("지도");
   });
 });

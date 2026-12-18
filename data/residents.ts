@@ -12,8 +12,8 @@ export type Resident = {
 
 export const RESIDENTS: Resident[] = [
   { id: "park-sunja", terrainId: "gimpo", name: "박순자", intro: "78세, 혼자 사는 고령 가구", home: { x: 3, y: 8 } },
-  { id: "lee-junho", terrainId: "gimpo", name: "이준호", intro: "34세, 1인 가구, 큰 도시로 출퇴근", home: { x: 12, y: 9 } },
-  { id: "choi-daeun", terrainId: "gimpo", name: "최다은", intro: "41세, 어린 자녀를 키우는 가정", home: { x: 6, y: 4 } },
+  { id: "lee-junho", terrainId: "gimpo", name: "이준호", intro: "34세, 1인 가구, 출퇴근", home: { x: 12, y: 9 } },
+  { id: "choi-daeun", terrainId: "gimpo", name: "최다은", intro: "41세, 어린 자녀 가정", home: { x: 6, y: 4 } },
 
   { id: "choi-youngsu", terrainId: "pyeongchang", name: "최영수", intro: "71세, 고랭지 배추 농사, 부부만 사는 고령 가구", home: { x: 4, y: 6 } },
   { id: "han-jiwoo", terrainId: "pyeongchang", name: "한지우", intro: "17세, 읍내 고등학교까지 버스로 통학", home: { x: 10, y: 3 } },

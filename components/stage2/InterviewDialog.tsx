@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import ResidentAnswer from "@/components/stage2/ResidentAnswer";
-import { historyFor, MAX_QUESTION_LENGTH, type ResidentStreamEvent } from "@/lib/interview";
+import { CONNECTION_FALLBACK_ANSWER, historyFor, MAX_QUESTION_LENGTH, type ResidentStreamEvent } from "@/lib/interview";
 import type { InterviewMessage, Verdict } from "@/lib/store";
 
 export type DialogResident = {
@@ -24,6 +24,7 @@ type Props = {
 };
 
 const NETWORK_ERROR = "연결이 끊겼어요. 다시 눌러 보세요.";
+const TYPE_DELAY_MS = 25;
 
 // 2단계 인터뷰 대화창(DESIGN.md 14장). 주민의 답은 글자가 오는 대로 보여 준다.
 export default function InterviewDialog({
@@ -40,7 +41,15 @@ export default function InterviewDialog({
   const [streaming, setStreaming] = useState("");
   const [error, setError] = useState<string | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
+  const alive = useRef(true);
   const mine = messages.filter((m) => m.residentId === resident.id);
+
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
 
   useEffect(() => {
     listRef.current?.scrollTo({ top: listRef.current.scrollHeight });
@@ -65,28 +74,39 @@ export default function InterviewDialog({
       }
       const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
       let buffer = "";
-      let finished = false;
-      while (!finished) {
-        const { value, done } = await reader.read();
-        if (done) break;
-        buffer += value;
-        const lines = buffer.split("\n");
-        buffer = lines.pop() ?? "";
-        for (const line of lines) {
-          if (!line.trim()) continue;
-          const event = JSON.parse(line) as ResidentStreamEvent;
-          if (event.type === "delta") {
-            setStreaming((s) => s + event.text);
-          } else {
-            onAnswered(q, event.text, event.fallback);
-            setQuestion("");
-            finished = true;
+      let answer: { text: string; fallback: boolean } | null = null;
+      try {
+        while (!answer) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buffer += value;
+          const lines = buffer.split("\n");
+          buffer = lines.pop() ?? "";
+          for (const line of lines) {
+            if (!line.trim()) continue;
+            const event = JSON.parse(line) as ResidentStreamEvent;
+            if (event.type === "done" && event.text) answer = { text: event.text, fallback: event.fallback };
           }
         }
+      } catch {
+        answer = null;
       }
-      if (!finished) setError(NETWORK_ERROR);
+      // 읽지 못했거나 끊겼으면 고정 문장으로 대화를 잇는다.
+      const final = answer ?? { text: CONNECTION_FALLBACK_ANSWER, fallback: true };
+      // 서버가 검사를 마친 글만 한 자씩 찍어 보여 준다.
+      const chars = Array.from(final.text);
+      for (let i = 1; i <= chars.length; i++) {
+        if (!alive.current) return;
+        setStreaming(chars.slice(0, i).join(""));
+        await new Promise((r) => setTimeout(r, TYPE_DELAY_MS));
+      }
+      if (!alive.current) return;
+      onAnswered(q, final.text, final.fallback);
+      setQuestion("");
     } catch {
-      setError(NETWORK_ERROR);
+      if (!alive.current) return;
+      onAnswered(q, CONNECTION_FALLBACK_ANSWER, true);
+      setQuestion("");
     } finally {
       setAsking(null);
       setStreaming("");

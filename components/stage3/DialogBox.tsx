@@ -9,12 +9,11 @@ type Props = {
   resident: Resident;
   question: PendingQuestion;
   onDecide: (action: "fix" | "keep", reason: string) => void;
-  onLater: () => void;
 };
 
 // 화면 아래 대화창. 글자가 한 자씩 찍히고, 누르면 한 번에 다 나온다.
-// 고칠지 둘지 고르고 이유 한 줄을 써야 닫힌다(DESIGN.md 7장 5번).
-export default function DialogBox({ resident, question, onDecide, onLater }: Props) {
+// 고칠지 둘지 고르고 이유 한 줄을 써야 닫힌다(DESIGN.md 7장 5번). 이유 없이 닫는 단추는 두지 않는다.
+export default function DialogBox({ resident, question, onDecide }: Props) {
   const [shown, setShown] = useState(0);
   const [action, setAction] = useState<"fix" | "keep" | null>(null);
   const [reason, setReason] = useState("");
@@ -84,9 +83,6 @@ export default function DialogBox({ resident, question, onDecide, onLater }: Pro
                     {a === "fix" ? "고칠게요" : "그대로 둘게요"}
                   </button>
                 ))}
-                <button type="button" onClick={onLater} className="ml-auto px-2 text-sm text-neutral-300 underline">
-                  나중에 답하기
-                </button>
               </div>
               {action && (
                 <form

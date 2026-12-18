@@ -295,7 +295,6 @@ export default function TechStage({ login }: { login: StudentLogin }) {
           resident={RESIDENT_BY_ID[openQuestion.residentId]}
           question={openQuestion}
           onDecide={handleDecide}
-          onLater={() => setOpenResident(null)}
         />
       )}
     </div>

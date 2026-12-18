@@ -1,6 +1,7 @@
 // DESIGN.md 7장. 규칙 검사는 이 파일의 순수 함수만 한다. 화면과 서버가 같은 함수를 쓴다.
 // LLM에게 지도가 옳은지 판정하게 하지 않는다.
 import { CARE, NATURE_FRIENDLY, NUISANCE, RESIDENTIAL, type FacilityId } from "@/data/facilities";
+import ruleQuestions from "@/data/prepared/rule-questions.json";
 import type { LanduseKind } from "@/data/seeds";
 import { MAP_HEIGHT, MAP_WIDTH, type CellKind } from "@/lib/map";
 
@@ -28,19 +29,16 @@ export type RuleInput = {
 
 export type RuleId = "T1" | "T2" | "T3" | "T4" | "T5" | "T6" | "T7";
 
-export const FIXED_QUESTIONS: Record<RuleId | "request", string> = {
-  T1: "큰비가 오면 여기까지 물이 차오를 텐데, 그때 이곳 사람들은 어떻게 될까요?",
-  T2: "창문을 열면 바로 저기가 보이겠네요. 매일 여기서 지내는 사람은 어떤 기분일까요?",
-  T3: "여기는 물이 들고 나는 땅이에요. 이 땅에 기대어 사는 사람과 생물은 어디로 가나요?",
-  T4: "나무를 베고 산을 깎아야 하겠네요. 비가 많이 오는 날 아래쪽 마을은 괜찮을까요?",
-  T5: "이 집에 사는 사람은 아침에 어떻게 밖으로 나가나요?",
-  T6: "여러분이 지키기로 한 땅이에요. 마음이 바뀐 이유가 있나요?",
-  T7: "이 물은 아래쪽 사람들이 마시고 쓰는 물이에요. 흘러 들어가는 것은 없을까요?",
-  request: "제가 전에 부탁드린 것, 기억하세요?",
-};
+// 고정 질문과 순서는 data/prepared/rule-questions.json(DESIGN.md 7장)에서 읽는다.
+export const FIXED_QUESTIONS = {
+  ...(Object.fromEntries(ruleQuestions.rules.map((r) => [r.id, r.fixedQuestion])) as Record<RuleId, string>),
+  request: ruleQuestions.requestBroken,
+} satisfies Record<RuleId | "request", string>;
 
 // 한 번 놓을 때 여러 개가 새로 걸려도 이 순서로 하나만 묻는다.
-export const QUESTION_ORDER: (RuleId | "request")[] = ["request", "T1", "T2", "T7", "T3", "T4", "T6", "T5"];
+export const QUESTION_ORDER: (RuleId | "request")[] = ruleQuestions.order.map((id) =>
+  id === "request_broken" ? "request" : (id as RuleId),
+);
 
 export type Issue =
   | { kind: "rule"; key: string; ruleId: RuleId; facility: PlacedFacility; residentId: string | null }
@@ -117,7 +115,8 @@ export function checkTerrainRules(input: RuleInput): Issue[] {
   const add = (ruleId: RuleId, facility: PlacedFacility) =>
     issues.push({
       kind: "rule",
-      key: `${ruleId}:${facility.id}`,
+      // 옮기면 새로 걸린 것으로 보도록 칸 위치를 키에 넣는다.
+      key: `${ruleId}:${facility.id}:${facility.x},${facility.y}`,
       ruleId,
       facility,
       residentId: nearestResident(residents, facility),

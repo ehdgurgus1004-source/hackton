@@ -15,7 +15,7 @@ import {
 } from "@/lib/interview";
 import { knowledgeForKind } from "@/lib/knowledge";
 import { isLlmConfigured, streamText } from "@/lib/llm";
-import { interviewPrompt, recorderPrompt, type HistoryMessage } from "@/lib/prompts";
+import { interviewInput, interviewPrompt, recorderInput, recorderPrompt, type HistoryMessage } from "@/lib/prompts";
 import { getResidentProfile } from "@/lib/residentProfiles";
 import { getTerrainGrid } from "@/lib/map";
 import {
@@ -49,13 +49,6 @@ function parseHistory(value: unknown): HistoryMessage[] | null {
     if (trimmed) out.push({ role, text: trimmed });
   }
   return out;
-}
-
-// 아직 보내지 않은 꼬리가 "[역할밖]"의 앞부분일 수 있으면 그 부분은 잠시 붙잡아 둔다.
-function safePrefix(text: string): string {
-  const open = text.lastIndexOf("[");
-  if (open >= 0 && OUT_OF_ROLE_MARK.startsWith(text.slice(open))) return text.slice(0, open);
-  return text;
 }
 
 export async function POST(request: Request) {
@@ -102,11 +95,12 @@ export async function POST(request: Request) {
       const totalTimer = setTimeout(() => abort.abort(), TOTAL_TIMEOUT_MS);
 
       let raw = "";
-      let sent = "";
       let gotFirst = false;
       try {
-        const system = interviewPrompt(profile, terrain, knowledgeForKind(1), history);
-        for await (const chunk of streamText({ system, input: question, signal: abort.signal })) {
+        const system = interviewPrompt(profile, terrain, knowledgeForKind(1));
+        const input = interviewInput(profile, history, question);
+        // 조각은 서버에서 모아 최종 검사를 거친 글만 done으로 보낸다.
+        for await (const chunk of streamText({ system, input, signal: abort.signal })) {
           if (!chunk) continue;
           if (!gotFirst) {
             gotFirst = true;
@@ -114,20 +108,13 @@ export async function POST(request: Request) {
           }
           raw += chunk;
           if (raw.includes(OUT_OF_ROLE_MARK)) break;
-
-          const trimmed = trimAnswer(raw);
-          const safe = safePrefix(trimmed);
-          if (safe.startsWith(sent) && safe.length > sent.length) {
-            send({ type: "delta", text: safe.slice(sent.length) });
-            sent = safe;
-          }
           // 3문장이나 200자를 넘었으면 더 받지 않는다.
-          if (trimmed.length < raw.replace(/\s+/g, " ").trim().length) break;
+          if (trimAnswer(raw).length < raw.replace(/\s+/g, " ").trim().length) break;
         }
 
         const final = finalizeAnswer(raw);
         if (!gotFirst || !final.text) throw new Error("empty answer");
-        send({ type: "done", text: final.text, fallback: false });
+        send({ type: "done", text: final.text, fallback: final.outOfRole });
       } catch (error) {
         console.error("resident interview fell back:", error instanceof Error ? error.name : "unknown");
         send({ type: "done", text: fallbackText(), fallback: true });
@@ -196,8 +183,8 @@ async function recorder(request: Request, body: Record<string, unknown>) {
       const totalTimer = setTimeout(() => abort.abort(), TOTAL_TIMEOUT_MS);
       let raw = "";
       try {
-        const system = recorderPrompt(terrain, knowledgeForKind(0), written);
-        for await (const chunk of streamText({ system, input: "모둠이 쓴 것을 읽고 질문 1개를 하세요.", signal: abort.signal })) {
+        const system = recorderPrompt(terrain, knowledgeForKind(0));
+        for await (const chunk of streamText({ system, input: recorderInput(written), signal: abort.signal })) {
           if (!chunk) continue;
           clearTimeout(firstTimer);
           raw += chunk;

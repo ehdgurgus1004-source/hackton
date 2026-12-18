@@ -34,8 +34,7 @@ export type ChangeResult = {
   hitCounts: Record<string, number>;
 };
 
-function questionFrom(issue: Issue, after: RuleInput, hitCounts: Record<string, number>): PendingQuestion | null {
-  const handRaise = (hitCounts[issueCountKey(issue)] ?? 0) >= HAND_RAISE_COUNT;
+function questionFrom(issue: Issue, after: RuleInput, handRaise: boolean): PendingQuestion | null {
   if (issue.kind === "rule") {
     if (!issue.residentId) return null;
     return {
@@ -79,6 +78,8 @@ export function afterChange(before: RuleInput, after: RuleInput, hitCounts: Reco
   const nextCounts = { ...hitCounts };
   for (const key of counted) nextCounts[key] = (nextCounts[key] ?? 0) + 1;
 
+  // 3번째로 걸린 것이 이번에 고른 질문이 아니어도 손 들기는 켠다(7장 6번).
+  const handRaise = fresh.some((i) => (nextCounts[issueCountKey(i)] ?? 0) >= HAND_RAISE_COUNT);
   const picked = pickQuestion(fresh);
-  return { question: picked ? questionFrom(picked, after, nextCounts) : null, hitCounts: nextCounts };
+  return { question: picked ? questionFrom(picked, after, handRaise) : null, hitCounts: nextCounts };
 }

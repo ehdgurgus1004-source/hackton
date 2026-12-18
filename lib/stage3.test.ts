@@ -34,4 +34,25 @@ describe("3단계 흐름", () => {
     expect(afterChange(base, withFacilities([house]), { T1: 1 }).question?.handRaise).toBe(false);
     expect(afterChange(base, withFacilities([house]), { T1: 2 }).question?.handRaise).toBe(true);
   });
+
+  it("3번째로 걸린 규칙이 이번에 고른 질문이 아니어도 손 들기가 켜진다", () => {
+    const house: PlacedFacility = { id: "h", type: "house", x: 9, y: 5 };
+    // 질문은 순서가 앞선 T1이지만, T5가 이번에 3번째로 걸렸다.
+    const { question } = afterChange(base, withFacilities([house]), { T5: 2 });
+    expect(question?.ruleId).toBe("T1");
+    expect(question?.handRaise).toBe(true);
+  });
+
+  it("이미 걸린 시설을 다른 걸리는 칸으로 옮기면 새로 걸린 것으로 보고 다시 묻는다", () => {
+    const at = (x: number, y: number) => withFacilities([{ id: "h", type: "house", x, y }]);
+    const moved = afterChange(at(9, 5), at(9, 4), { T1: 1, T5: 1 });
+    expect(moved.question).toMatchObject({ ruleId: "T1", x: 9, y: 4 });
+    expect(moved.hitCounts.T1).toBe(2);
+  });
+
+  it("걸린 시설이 그대로 있으면 다시 묻지 않는다", () => {
+    const house: PlacedFacility = { id: "h", type: "house", x: 9, y: 5 };
+    const park: PlacedFacility = { id: "p", type: "park", x: 5, y: 5 };
+    expect(afterChange(withFacilities([house]), withFacilities([house, park]), {}).question).toBeNull();
+  });
 });
