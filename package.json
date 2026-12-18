@@ -7,6 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
+    "seed": "node --env-file=.env.local --import ./scripts/register-alias.mjs scripts/seed.ts",
     "test": "vitest run"
   },
   "dependencies": {

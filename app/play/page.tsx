@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import path from "node:path";
 import type { Metadata } from "next";
+import Link from "next/link";
 import PlayScreen from "@/components/PlayScreen";
 import { getInterviewResidents } from "@/lib/residentProfiles";
 
@@ -21,6 +22,11 @@ function interviewResidents() {
 export default function PlayPage() {
   return (
     <main className="flex flex-1 flex-col">
+      <div className="mx-auto flex w-full max-w-7xl justify-end px-4 pt-3">
+        <Link href="/portfolio" className="rounded-md border-2 border-neutral-400 px-3 py-1 hover:border-neutral-900">
+          우리 모둠 포트폴리오
+        </Link>
+      </div>
       <PlayScreen interviewResidents={interviewResidents()} />
     </main>
   );

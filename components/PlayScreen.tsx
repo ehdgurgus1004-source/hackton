@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useSyncExternalStore } from "react";
+import CommentBubbles from "@/components/CommentBubbles";
 import InterviewStage, { type InterviewResidentView } from "@/components/stage2/InterviewStage";
 import Map3DButton from "@/components/map/Map3DButton";
 import SocialStage from "@/components/stage1/SocialStage";
@@ -99,6 +100,8 @@ export default function PlayScreen({ interviewResidents }: { interviewResidents:
         ) : null}
         <Map3DButton login={login} />
       </nav>
+
+      <CommentBubbles login={login} />
 
       {openStage === null || openStage === undefined ? (
         <p className="p-8 text-center text-neutral-600">불러오는 중…</p>

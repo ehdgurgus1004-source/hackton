@@ -1,21 +1,19 @@
 "use client";
 
+// 교사 화면 /teacher (DESIGN.md 12장): 학급 만들기, 단계 열기, 기록원 되묻기 다시 열기, 알림 줄, 관찰판.
+// 관찰판은 3초마다 서버에서 다시 읽는다. 채점 기능은 없다.
+import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useState } from "react";
-import { TERRAINS, type TerrainId } from "@/data/terrains";
-import type { TerrainEditRow } from "@/lib/terrainEdit";
+import { useCallback, useEffect, useRef, useState } from "react";
+import FlatMap from "@/components/map/FlatMap";
+import DemoReset from "@/components/teacher/DemoReset";
+import { TERRAINS } from "@/data/terrains";
+import type { TeacherGroupView } from "@/lib/teacherServer";
 
-type Group = {
-  id: string;
-  number: number;
-  terrainId: TerrainId;
-  openStage: number;
-  updatedAt: string;
-  terrainEdits?: TerrainEditRow[];
-};
-type ClassInfo = { id: string; code: string; groups: Group[] };
+type ClassInfo = { id: string; code: string };
+type Overview = { classes: ClassInfo[]; current: (ClassInfo & { groups: TeacherGroupView[] }) | null };
 
-const STAGES = [
+export const STAGES = [
   { stage: 1, name: "1 사회" },
   { stage: 2, name: "2 가정" },
   { stage: 3, name: "3 기술" },
@@ -23,27 +21,46 @@ const STAGES = [
 
 const POLL_MS = 3000;
 
-function stageLabel(stage: number): string {
+export function stageLabel(stage: number): string {
   return STAGES.find((s) => s.stage === stage)?.name ?? "아직 안 열림";
+}
+
+export function timeLabel(iso: string): string {
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? "-" : d.toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+}
+
+export async function teacherPost(path: string, body?: object): Promise<{ ok: boolean; data: Record<string, unknown> }> {
+  try {
+    const res = await fetch(path, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    return { ok: res.ok, data: res.ok ? data : { error: data.error ?? "하지 못했어요." } };
+  } catch {
+    return { ok: false, data: { error: "서버에 닿지 못했어요." } };
+  }
 }
 
 export default function TeacherBoard() {
   const router = useRouter();
-  const [classes, setClasses] = useState<ClassInfo[] | null>(null);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [overview, setOverview] = useState<Overview | null>(null);
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
+  const selectedRef = useRef<string | null>(null);
 
   const load = useCallback(async () => {
     try {
-      const res = await fetch("/api/teacher/overview", { cache: "no-store" });
+      const q = selectedRef.current ? `?classId=${encodeURIComponent(selectedRef.current)}` : "";
+      const res = await fetch(`/api/teacher/overview${q}`, { cache: "no-store" });
       if (res.status === 401) {
         router.replace("/");
         return;
       }
       if (!res.ok) return;
-      const data = (await res.json()) as { classes: ClassInfo[] };
-      setClasses(data.classes);
+      setOverview((await res.json()) as Overview);
     } catch {
       // 다음 폴링에서 다시 읽는다.
     }
@@ -63,41 +80,33 @@ export default function TeacherBoard() {
     };
   }, [load]);
 
-  async function post(path: string, body?: object): Promise<Record<string, unknown> | null> {
+  async function post(path: string, body?: object) {
     setBusy(true);
     setMessage("");
-    try {
-      const res = await fetch(path, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: body ? JSON.stringify(body) : undefined,
-      });
-      const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
-      if (!res.ok) {
-        setMessage(String(data.error ?? "하지 못했어요."));
-        return null;
-      }
-      return data;
-    } catch {
-      setMessage("서버에 닿지 못했어요.");
-      return null;
-    } finally {
-      setBusy(false);
-    }
+    const r = await teacherPost(path, body);
+    setBusy(false);
+    if (!r.ok) setMessage(String(r.data.error));
+    return r.ok ? r.data : null;
   }
 
   async function createClass() {
     const data = await post("/api/teacher/classes");
     if (data) {
-      setSelectedId(String(data.id));
+      selectedRef.current = String(data.id);
       setMessage(`학급 코드 ${String(data.code)} 가 만들어졌어요. 칠판에 적어 주세요.`);
       await load();
     }
   }
 
   async function openStage(classId: string, stage: number, groupId?: string) {
-    const data = await post("/api/teacher/stage", { classId, stage, groupId });
-    if (data) await load();
+    if (await post("/api/teacher/stage", { classId, stage, groupId })) await load();
+  }
+
+  async function reopenRecorder(groupId: string, step: "evidence" | "map") {
+    if (await post(`/api/teacher/group/${groupId}/recorder`, { step })) {
+      setMessage(`${step === "evidence" ? "문제" : "지도"} 되묻기를 한 번 더 누를 수 있게 했어요.`);
+      await load();
+    }
   }
 
   async function logout() {
@@ -105,10 +114,11 @@ export default function TeacherBoard() {
     router.replace("/");
   }
 
-  const current = classes?.find((c) => c.id === selectedId) ?? classes?.[0] ?? null;
+  const current = overview?.current ?? null;
+  const alerts = current?.groups.flatMap((g) => g.alerts.map((a, i) => ({ ...a, group: g, key: `${g.id}-${i}` }))) ?? [];
 
   return (
-    <div className="mx-auto flex w-full max-w-5xl flex-col gap-5 p-4">
+    <div className="mx-auto flex w-full max-w-6xl flex-col gap-5 p-4">
       <header className="flex flex-wrap items-center justify-between gap-3 border-b-2 border-neutral-800 pb-3">
         <h1 className="text-2xl font-bold">교사 화면</h1>
         <div className="flex gap-2">
@@ -132,21 +142,26 @@ export default function TeacherBoard() {
         </p>
       )}
 
-      {classes === null ? (
+      <DemoReset />
+
+      {overview === null ? (
         <p className="text-neutral-600">불러오는 중…</p>
       ) : !current ? (
         <p className="text-neutral-700">아직 학급이 없어요. ‘학급 만들기’를 눌러 시작하세요.</p>
       ) : (
         <>
-          {classes.length > 1 && (
+          {overview.classes.length > 1 && (
             <label className="flex items-center gap-2">
               <span className="font-semibold">학급</span>
               <select
                 value={current.id}
-                onChange={(e) => setSelectedId(e.target.value)}
+                onChange={(e) => {
+                  selectedRef.current = e.target.value;
+                  void load();
+                }}
                 className="rounded-md border-2 border-neutral-400 px-3 py-1"
               >
-                {classes.map((c) => (
+                {overview.classes.map((c) => (
                   <option key={c.id} value={c.id}>
                     {c.code}
                   </option>
@@ -173,16 +188,62 @@ export default function TeacherBoard() {
             ))}
           </section>
 
-          <ul className="grid gap-3 sm:grid-cols-2" aria-label="모둠 목록">
+          <section aria-label="알림" className="border-2 border-red-700 p-3">
+            <h2 className="font-bold text-red-800">알림 {alerts.length > 0 ? `${alerts.length}개` : ""}</h2>
+            {alerts.length === 0 ? (
+              <p className="text-neutral-600">지금은 알림이 없어요.</p>
+            ) : (
+              <ul className="mt-1 flex flex-col gap-1">
+                {alerts.map((a) => (
+                  <li key={a.key}>
+                    <Link href={`/teacher/group/${a.group.id}`} className="underline decoration-2 hover:bg-red-50">
+                      {a.kind === "report" ? "🚩" : "✋"} {a.group.number}모둠: {a.text}
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+
+          <ul className="grid gap-3 md:grid-cols-2" aria-label="관찰판">
             {current.groups.map((g) => (
               <li key={g.id} className="flex flex-col gap-3 border-2 border-neutral-800 p-3">
-                <div className="flex items-baseline justify-between">
-                  <h2 className="text-xl font-bold">{g.number}모둠</h2>
+                <div className="flex items-baseline justify-between gap-2">
+                  <h2 className="text-xl font-bold">
+                    <Link href={`/teacher/group/${g.id}`} className="underline decoration-2">
+                      {g.number}모둠
+                    </Link>
+                  </h2>
                   <span className="text-neutral-700">{TERRAINS[g.terrainId]?.name}</span>
                 </div>
-                <p>
-                  지금 열린 단계: <strong>{stageLabel(g.openStage)}</strong>
-                </p>
+
+                <Link href={`/teacher/group/${g.id}`} aria-label={`${g.number}모둠 자세히 보기`} className="block">
+                  <div className="pointer-events-none">
+                    <FlatMap terrainId={g.terrainId} facilities={g.facilities} landuse={g.landuse} terrainEdits={g.terrainEdits} />
+                  </div>
+                </Link>
+
+                <dl className="grid grid-cols-2 gap-x-3 gap-y-1 text-sm">
+                  <dt className="font-semibold">지금 단계</dt>
+                  <dd>{stageLabel(g.openStage)}</dd>
+                  <dt className="font-semibold">제출</dt>
+                  <dd>
+                    {STAGES.map((s) => `${s.stage}단계 ${g.stats.submitted[s.stage] ? "✔" : "–"}`).join(" · ")}
+                  </dd>
+                  <dt className="font-semibold">수첩</dt>
+                  <dd>
+                    {g.stats.requestCount}줄 중 {g.stats.metCount}줄 지켜짐
+                  </dd>
+                  <dt className="font-semibold">마지막 활동</dt>
+                  <dd>{timeLabel(g.lastActivity)}</dd>
+                  {g.unreadComments > 0 && (
+                    <>
+                      <dt className="font-semibold">안 읽은 코멘트</dt>
+                      <dd>{g.unreadComments}개</dd>
+                    </>
+                  )}
+                </dl>
+
                 <div className="flex flex-wrap gap-2">
                   {STAGES.map((s) => (
                     <button
@@ -199,11 +260,28 @@ export default function TeacherBoard() {
                     </button>
                   ))}
                 </div>
-                {g.terrainEdits && g.terrainEdits.length > 0 && (
+
+                {(g.recorderUsed.evidence || g.recorderUsed.map) && (
+                  <div className="flex flex-wrap items-center gap-2 text-sm">
+                    <span className="font-semibold">기록원 되묻기 한 번 더</span>
+                    {g.recorderUsed.evidence && (
+                      <button type="button" disabled={busy} onClick={() => reopenRecorder(g.id, "evidence")} className="rounded-md border-2 border-neutral-700 px-2 py-0.5">
+                        문제(0-1)
+                      </button>
+                    )}
+                    {g.recorderUsed.map && (
+                      <button type="button" disabled={busy} onClick={() => reopenRecorder(g.id, "map")} className="rounded-md border-2 border-neutral-700 px-2 py-0.5">
+                        지도(0-2)
+                      </button>
+                    )}
+                  </div>
+                )}
+
+                {g.terrainEditList.length > 0 && (
                   <div className="text-sm">
-                    <p className="font-semibold">바꾼 땅 {g.terrainEdits.length}칸</p>
+                    <p className="font-semibold">바꾼 땅 {g.terrainEditList.length}칸</p>
                     <ul className="list-disc pl-5">
-                      {g.terrainEdits.map((t) => (
+                      {g.terrainEditList.map((t) => (
                         <li key={`${t.x},${t.y}`}>
                           ({t.x}, {t.y}) 원래 {t.fromName} · {t.reason}
                         </li>

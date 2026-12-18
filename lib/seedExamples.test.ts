@@ -1,0 +1,111 @@
+import { describe, expect, it } from "vitest";
+import seedsJson from "@/data/prepared/seeds.json";
+import { getResidents } from "@/data/residents";
+import { getTerrainGrid } from "@/lib/map";
+import { stripInterviewText, verdictSummary } from "@/lib/portfolio";
+import { checkAll, requestStatus } from "@/lib/rules";
+import { applyGroupSeed } from "@/lib/seedDb";
+import { LEVEL_OPEN_STAGE, seedFacilities, seedGroup, seedScenes } from "@/lib/seedState";
+import type { InterviewMessage } from "@/lib/store";
+import type { SupabaseClient } from "@supabase/supabase-js";
+
+const TERRAINS = ["gimpo", "pyeongchang", "sinan", "gangneung"] as const;
+
+describe("예시 자료 장면", () => {
+  it("시설 좌표는 seeds.json 그대로다", () => {
+    for (const t of TERRAINS) {
+      const expected = seedsJson.seeds[t].facilities.flatMap((f) => f.cells.map(([x, y]) => `${f.facility}:${x},${y}`)).sort();
+      const actual = seedFacilities(t).map((f) => `${f.type}:${f.x},${f.y}`).sort();
+      expect(actual).toEqual(expected);
+    }
+  });
+
+  it("시설 id는 모둠마다 겹치지 않고 64자 안이다", () => {
+    const ids = TERRAINS.flatMap((t) => seedFacilities(t).map((f) => f.id));
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(ids.every((id) => id.length <= 64 && /^[A-Za-z0-9_-]+$/.test(id))).toBe(true);
+  });
+
+  it("장면 1은 문제+토지이용, 장면 2는 +부탁, 장면 3은 +시설이다", () => {
+    const s = seedScenes("gimpo");
+    expect(s[1].problems).toHaveLength(3);
+    expect(Object.keys(s[1].landuse ?? {}).length).toBeGreaterThan(0);
+    expect(s[1].requests).toBeUndefined();
+    expect(s[1].facilities).toEqual([]);
+    expect(s[2].requests).toHaveLength(5);
+    expect(s[2].facilities).toEqual([]);
+    expect(s[3].facilities.length).toBe(seedFacilities("gimpo").length);
+  });
+
+  it("장면 3에서 부탁은 모두 지켜지고 규칙에 걸리지 않는다", () => {
+    for (const t of TERRAINS) {
+      const s = seedScenes(t)[3];
+      const residents = getResidents(t);
+      for (const r of s.requests ?? []) expect(requestStatus(r, residents, s.facilities)).toBe("met");
+      const issues = checkAll({ grid: getTerrainGrid(t), landuse: s.landuse ?? {}, facilities: s.facilities, requests: s.requests ?? [], residents });
+      expect(issues).toEqual([]);
+      expect(Object.keys(s.selfCheck ?? {})).toHaveLength(s.requests?.length ?? 0);
+    }
+  });
+
+  it("되돌리기 단계마다 열린 단계, 장면, 시설이 맞다", () => {
+    expect(LEVEL_OPEN_STAGE).toEqual({ empty: 0, social: 1, home: 2, tech: 3 });
+    expect(seedGroup("gimpo", "empty")).toMatchObject({ openStage: 0, state: {}, facilities: [], snapshots: [] });
+    expect(seedGroup("gimpo", "social").snapshots.map((s) => s.stage)).toEqual([1]);
+    const home = seedGroup("gimpo", "home");
+    expect(home.snapshots.map((s) => s.stage)).toEqual([1, 2]);
+    expect(home.facilities).toEqual([]);
+    expect(home.state).toHaveProperty("requests");
+    expect(home.state).not.toHaveProperty("facilities");
+    const tech = seedGroup("gimpo", "tech");
+    expect(tech.snapshots.map((s) => s.stage)).toEqual([1, 2, 3]);
+    expect(tech.facilities).toHaveLength(seedFacilities("gimpo").length);
+  });
+});
+
+type Call = { table: string; op: string; arg?: unknown };
+
+function fakeClient(calls: Call[]): SupabaseClient {
+  const from = (table: string) => ({
+    delete: () => ({ eq: async () => (calls.push({ table, op: "delete" }), { error: null }) }),
+    insert: async (rows: unknown) => (calls.push({ table, op: "insert", arg: rows }), { error: null }),
+    update: (values: unknown) => ({ eq: async () => (calls.push({ table, op: "update", arg: values }), { error: null }) }),
+  });
+  return { from } as unknown as SupabaseClient;
+}
+
+describe("시연 되돌리기", () => {
+  it("가정 끝이면 장면 1·2만 넣고 시설은 지운 채 둔다", async () => {
+    const calls: Call[] = [];
+    await applyGroupSeed(fakeClient(calls), "g1", "gimpo", "home", false);
+    expect(calls.filter((c) => c.op === "delete").map((c) => c.table)).toContain("placements");
+    const snaps = calls.find((c) => c.table === "snapshots" && c.op === "insert")?.arg as { stage: number }[];
+    expect(snaps.map((s) => s.stage)).toEqual([1, 2]);
+    expect(calls.some((c) => c.table === "placements" && c.op === "insert")).toBe(false);
+    const group = calls.find((c) => c.table === "groups")?.arg as { open_stage: number; read_only: boolean };
+    expect(group).toMatchObject({ open_stage: 2, read_only: false });
+  });
+
+  it("기술 끝이면 시설이 placements에 들어간다", async () => {
+    const calls: Call[] = [];
+    await applyGroupSeed(fakeClient(calls), "g1", "gimpo", "tech", false);
+    const rows = calls.find((c) => c.table === "placements" && c.op === "insert")?.arg as unknown[];
+    expect(rows).toHaveLength(seedFacilities("gimpo").length);
+  });
+});
+
+describe("포트폴리오 자료", () => {
+  it("인터뷰 대화 원문은 지우고 판정만 남긴다", () => {
+    const interview = [
+      { id: "1", residentId: "park-sunja", role: "student", text: "비밀 질문", fallback: false, createdAt: "" },
+      { id: "2", residentId: "park-sunja", role: "resident", text: "원문 답", fallback: false, verdict: { kind: "correct", basis: "수치와 맞다" }, createdAt: "" },
+    ] as InterviewMessage[];
+    const out = stripInterviewText({ interview, reflection: "답" });
+    expect(JSON.stringify(out)).not.toContain("원문 답");
+    expect(JSON.stringify(out)).not.toContain("비밀 질문");
+    expect(out.reflection).toBe("답");
+    const summary = verdictSummary(out.interview as InterviewMessage[]);
+    expect(summary.counts).toEqual({ correct: 1, wrong: 0, unsure: 0 });
+    expect(summary.items[0].basis).toBe("수치와 맞다");
+  });
+});

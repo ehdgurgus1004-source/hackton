@@ -91,6 +91,11 @@ export async function POST(request: Request) {
   if (body.kind === 3) return showCity(request, body);
   if (body.kind !== 1) return jsonError(400, "아직 준비되지 않은 기능이에요.");
 
+  // 인터뷰는 선생님이 가정 단계(2단계)를 연 뒤에만 한다.
+  const ctx = await requireStudent();
+  if (ctx instanceof Response) return ctx;
+  if (ctx.group.open_stage < 2) return jsonError(403, "선생님이 가정 단계를 열면 주민과 이야기할 수 있어요.");
+
   const profile = typeof body.residentId === "string" ? getResidentProfile(body.residentId) : undefined;
   if (!profile) return jsonError(404, "이 주민과는 아직 이야기할 수 없어요.");
 

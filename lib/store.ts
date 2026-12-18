@@ -183,6 +183,7 @@ type Entry = {
   login: StudentLogin;
   state: GroupState;
   openStage: number | null;
+  comments: TeacherComment[];
   dirty: Set<string>;
   version: number;
   inflight: number;
@@ -200,6 +201,7 @@ function entryOf(login: StudentLogin): Entry {
       login,
       state: initialGroupState(login.terrainId),
       openStage: null,
+      comments: [],
       dirty: new Set(),
       version: 0,
       inflight: 0,
@@ -218,6 +220,26 @@ export function readGroupState(login: StudentLogin): GroupState {
 // 서버가 알려 준 지금 열린 단계. 0은 아직 아무 단계도 안 열림, null은 아직 못 읽음.
 export function readOpenStage(login: StudentLogin): number | null {
   return entryOf(login).openStage;
+}
+
+// 교사 코멘트(말풍선). x, y가 null이면 모둠 전체에 남긴 것.
+export type TeacherComment = { id: string; x: number | null; y: number | null; text: string };
+
+export function readComments(login: StudentLogin): TeacherComment[] {
+  return entryOf(login).comments;
+}
+
+// 모둠이 말풍선을 누르면 바로 숨기고, 서버에 읽음으로 남긴다.
+const readCommentIds = new Set<string>();
+
+export function markCommentRead(login: StudentLogin, id: string): void {
+  const e = entryOf(login);
+  readCommentIds.add(id);
+  e.comments = e.comments.filter((c) => c.id !== id);
+  notify();
+  void api("/api/group/comments", "POST", { id }).then((r) => {
+    if (!r.ok) handleFailure(e, r);
+  });
 }
 
 export type SyncNotice = { text: string; authLost: boolean };
@@ -314,6 +336,7 @@ type GroupResponse = {
   openStage: number;
   state: Partial<GroupState>;
   facilities: PlacedFacility[];
+  comments?: TeacherComment[];
 };
 
 async function pollOnce(e: Entry): Promise<void> {
@@ -323,9 +346,15 @@ async function pollOnce(e: Entry): Promise<void> {
     if (r.status === 401) setNotice("다시 들어가 주세요. 로그인이 끝났어요.", true);
     return;
   }
+  const data = r.data as unknown as GroupResponse;
+  // 코멘트는 학생이 고치지 않으므로 늘 서버 값을 쓴다.
+  const comments = (Array.isArray(data.comments) ? data.comments : []).filter((c) => !readCommentIds.has(c.id));
+  if (JSON.stringify(comments) !== JSON.stringify(e.comments)) {
+    e.comments = comments;
+    notify();
+  }
   // 읽는 사이에 내가 고쳤거나 보내는 중이면 이번 결과는 버린다. 다음 폴링에서 맞춘다.
   if (version !== e.version || e.inflight > 0) return;
-  const data = r.data as unknown as GroupResponse;
   const merged: GroupState = { ...initialGroupState(e.login.terrainId), ...data.state, facilities: data.facilities };
   for (const k of e.dirty) (merged as Record<string, unknown>)[k] = e.state[k as keyof GroupState];
   const changed = JSON.stringify(merged) !== JSON.stringify(e.state);

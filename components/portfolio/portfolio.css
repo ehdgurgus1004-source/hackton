@@ -1,0 +1,46 @@
+/* 포트폴리오 인쇄용: 한 쪽에 모으고 단추와 메뉴는 숨긴다. 흑백으로 뽑아도 읽히게 글과 기호를 함께 쓴다. */
+@page {
+  size: A4;
+  margin: 10mm;
+}
+
+@media print {
+  body {
+    background: #fff !important;
+    color: #000 !important;
+    font-size: 9.5pt;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .pf-page {
+    max-width: none !important;
+    padding: 0 !important;
+    gap: 3mm !important;
+  }
+
+  .pf-scene {
+    break-inside: avoid;
+    padding: 2mm 3mm !important;
+    gap: 2mm !important;
+  }
+
+  .pf-map {
+    width: 62mm !important;
+    flex: none !important;
+  }
+
+  .pf-block {
+    break-inside: avoid;
+  }
+
+  .pf-block h4 {
+    font-size: 9.5pt;
+  }
+
+  .pf-block p,
+  .pf-block li {
+    font-size: 8.5pt !important;
+    line-height: 1.3;
+  }
+}
