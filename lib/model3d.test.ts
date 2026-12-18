@@ -22,9 +22,12 @@ describe("3D 모양 자료", () => {
     }
   });
 
-  it("시설 36개가 모두 모양을 가진다", () => {
-    expect(FACILITIES).toHaveLength(36);
-    for (const f of FACILITIES) expect(facilityModel(f.id), f.id).not.toBe(DEFAULT_BUILDING);
+  it("시설 37개 가운데 shared_garden만 기본 모양을 쓴다", () => {
+    expect(FACILITIES).toHaveLength(37);
+    for (const f of FACILITIES) {
+      if (f.id === "shared_garden") expect(facilityModel(f.id)).toBe(DEFAULT_BUILDING);
+      else expect(facilityModel(f.id), f.id).not.toBe(DEFAULT_BUILDING);
+    }
   });
 
   it("값이 없는 새 시설은 1층 회색 평지붕", () => {

@@ -63,6 +63,48 @@ export function interviewInput(profile: ResidentProfile, history: HistoryMessage
   return parts.join("\n\n");
 }
 
+// kind 2: 걸린 뒤 질문(9장). 공통 프롬프트 뒤에 붙인다. 자리에 넣는 것은 모두 서버가 만든 글이다.
+export function ruleQuestionPrompt(
+  profile: ResidentProfile,
+  terrain: Terrain,
+  knowledge: string,
+  facilityName: string,
+  when: string,
+  fixedQuestion: string,
+): string {
+  return `${commonResidentPrompt(profile, terrain, knowledge)}
+
+방금 학생 모둠이 도시에 "${facilityName}"을(를) 놓았습니다. 당신에게 걸리는 점은 이것입니다: ${when}.
+이 점에 대해 당신의 생활에서 나온 질문을 1개만 하세요. 질문 1문장, 그 앞에 생활 장면 1문장까지 쓸 수 있습니다.
+무엇이 문제인지 직접 말하지 말고, 어디로 옮기라고 하지 마세요.
+참고할 기본 질문: "${fixedQuestion}"`;
+}
+
+export const RULE_QUESTION_INPUT = "주민으로서 질문 1개를 하세요.";
+
+// kind 3: 주민에게 보여 주기(9장). 다른 주민 자료는 이름, 처지, 바람만 붙인다.
+export function showCityPrompt(
+  profile: ResidentProfile,
+  terrain: Terrain,
+  knowledge: string,
+  city: string,
+  others: ResidentProfile[],
+): string {
+  const neighbours = others.map((o) => `- ${o.name} (${o.age}세, ${o.household}): ${o.wishes}`).join("\n");
+  return `${commonResidentPrompt(profile, terrain, knowledge)}
+
+[다른 주민 자료]
+${neighbours || "- 없음"}
+
+학생 모둠이 만든 도시를 당신에게 보여 주었습니다. 아래는 당신의 집을 기준으로 본 도시의 모습입니다.
+${city}
+이 도시에서 하루를 산다고 상상하고, 가장 마음에 걸리는 점 하나에 대해 질문을 1개만 하세요.
+걸리는 점이 없으면, 당신과 다른 처지의 이웃(다른 주민 자료 참고)이 이 도시에서 어떻게 지낼지 묻는 질문을 1개 하세요.
+칭찬, 평가, 점수, 해결책은 말하지 마세요.`;
+}
+
+export const SHOW_CITY_INPUT = "이 도시를 보고 주민으로서 질문 1개를 하세요.";
+
 // kind 0 사용자 입력: 학생 모둠이 쓴 것.
 export function recorderInput(written: string): string {
   return `[학생 모둠이 쓴 것: 학생이 쓴 자료]\n${quoted(written)}\n\n이 글을 읽고 질문 1개를 하세요.`;

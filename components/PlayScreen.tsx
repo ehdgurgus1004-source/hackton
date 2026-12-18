@@ -111,7 +111,7 @@ export default function PlayScreen({ interviewResidents }: { interviewResidents:
       ) : openStage === 2 ? (
         <InterviewStage login={login} interviewResidents={interviewResidents} />
       ) : (
-        <TechStage login={login} />
+        <TechStage login={login} aiResidentIds={interviewResidents.map((r) => r.id)} />
       )}
 
       <ul className="flex flex-wrap gap-x-4 gap-y-2" aria-label="지도 보는 법">

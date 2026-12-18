@@ -8,23 +8,25 @@ import { HAND_RAISE_TEXT, type PendingQuestion } from "@/lib/stage3";
 type Props = {
   resident: Resident;
   question: PendingQuestion;
+  // 주민이 질문을 고르는 중(9장 kind 2). 끝나면 부른 쪽이 key를 바꿔 새로 그린다.
+  loading?: boolean;
   onDecide: (action: "fix" | "keep", reason: string) => void;
 };
 
 // 화면 아래 대화창. 글자가 한 자씩 찍히고, 누르면 한 번에 다 나온다.
 // 고칠지 둘지 고르고 이유 한 줄을 써야 닫힌다(DESIGN.md 7장 5번). 이유 없이 닫는 단추는 두지 않는다.
-export default function DialogBox({ resident, question, onDecide }: Props) {
+export default function DialogBox({ resident, question, loading = false, onDecide }: Props) {
   const [shown, setShown] = useState(0);
   const [action, setAction] = useState<"fix" | "keep" | null>(null);
   const [reason, setReason] = useState("");
-  const full = question.text;
-  const done = shown >= full.length;
+  const full = loading ? "…" : question.text;
+  const done = !loading && shown >= full.length;
 
   useEffect(() => {
-    if (done) return;
+    if (done || loading) return;
     const timer = window.setTimeout(() => setShown((n) => n + 1), 45);
     return () => window.clearTimeout(timer);
-  }, [shown, done]);
+  }, [shown, done, loading]);
 
   const facilityName = FACILITY_BY_ID[question.facilityId].name;
   const where = question.x >= 0 ? `(${question.x}, ${question.y}) ${facilityName}` : facilityName;
@@ -56,7 +58,7 @@ export default function DialogBox({ resident, question, onDecide }: Props) {
             aria-label={full}
           >
             <span aria-hidden>
-              {full.slice(0, shown)}
+              {loading ? "…생각하는 중" : full.slice(0, shown)}
               {!done && <span className="animate-pulse">▌</span>}
             </span>
           </button>

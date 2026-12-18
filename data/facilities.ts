@@ -44,7 +44,8 @@ export type FacilityId =
   | "factory"
   | "greenhouse"
   | "dock"
-  | "lodging";
+  | "lodging"
+  | "shared_garden";
 
 export type Facility = {
   id: FacilityId;
@@ -105,6 +106,8 @@ export const FACILITIES: Facility[] = [
   { id: "greenhouse", name: "스마트 온실", category: "산업·상업", emoji: "🌱", sprite: B("greenhouse") },
   { id: "dock", name: "선착장", category: "산업·상업", emoji: "⚓", base: "/assets/iso-city/cityTiles_127.png" },
   { id: "lodging", name: "숙박 시설", category: "산업·상업", emoji: "🏨", sprite: B("lodging") },
+  // 2단계(가정)에서 더한 공유 공간. 3D 모양 값이 없어 기본 모양(1층 평지붕)으로 그린다.
+  { id: "shared_garden", name: "공유 텃밭", category: "공공·복지", emoji: "🥕", base: BASE_FLOOR },
 ];
 
 export const FACILITY_BY_ID: Record<FacilityId, Facility> = Object.fromEntries(
@@ -115,4 +118,19 @@ export const FACILITY_BY_ID: Record<FacilityId, Facility> = Object.fromEntries(
 export const RESIDENTIAL: FacilityId[] = ["house", "apartment", "public_housing", "senior_housing"];
 export const CARE: FacilityId[] = [...RESIDENTIAL, "school", "daycare", "health_center", "hospital"];
 export const NUISANCE: FacilityId[] = ["factory", "waste"];
-export const NATURE_FRIENDLY: FacilityId[] = ["park", "wind", "eco_center", "walkway"];
+export const NATURE_FRIENDLY: FacilityId[] = ["park", "wind", "eco_center", "walkway", "shared_garden"];
+
+// 2단계(가정)에서 놓을 수 있는 시설: 집과 함께 쓰는 공간(DESIGN.md 6장 '가정 단계에서 놓는 시설').
+export const HOME_STAGE_FACILITIES: FacilityId[] = [
+  "house",
+  "apartment",
+  "public_housing",
+  "senior_housing",
+  "senior_center",
+  "community_center",
+  "park",
+  "playground",
+  "shared_garden",
+];
+// 2단계 제출에 필요한 공유 공간(HOME_STAGE_FACILITIES 가운데 주거 시설이 아닌 것).
+export const SHARED_SPACES: FacilityId[] = HOME_STAGE_FACILITIES.filter((id) => !RESIDENTIAL.includes(id));

@@ -1,26 +1,18 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type PointerEvent as ReactPointerEvent } from "react";
+import { useCallback, useMemo, useState, useSyncExternalStore } from "react";
 import DialogBox from "@/components/stage3/DialogBox";
 import FacilityPalette from "@/components/stage3/FacilityPalette";
 import NotebookPanel from "@/components/stage3/NotebookPanel";
+import ShowCityPanel from "@/components/stage3/ShowCityPanel";
 import MapWorkspace from "@/components/map/MapWorkspace";
-import type { CellMark } from "@/components/map/FlatMap";
-import { cellAtPoint } from "@/components/map/cellPick";
-import { FACILITY_BY_ID, type FacilityId } from "@/data/facilities";
+import { DragGhost, PlacementBar, usePlacement } from "@/components/map/usePlacement";
 import { getResidents, RESIDENT_BY_ID } from "@/data/residents";
 import { getTerrainGrid, LANDUSE_KINDS, LANDUSE_ORDER } from "@/lib/map";
 import { issueCells } from "@/lib/mapEdit";
-import {
-  decideDrop,
-  decideTap,
-  planPlace,
-  planRemove,
-  previewPlace,
-  type DragSource,
-} from "@/lib/placement";
-import type { Cell, PlacedFacility, RuleInput } from "@/lib/rules";
-import { afterChange, HAND_RAISE_TEXT } from "@/lib/stage3";
+import type { PlacedFacility, RuleInput } from "@/lib/rules";
+import { afterChange, HAND_RAISE_TEXT, type PendingQuestion } from "@/lib/stage3";
+import { askResident } from "@/lib/residentFetch";
 import {
   readGroupState,
   saveSnapshot,
@@ -30,12 +22,11 @@ import {
   type StudentLogin,
 } from "@/lib/store";
 
-type Drag = DragSource & { startX: number; startY: number };
-
 const getServerSnapshot = () => undefined;
-const MOVE_THRESHOLD = 6;
+const newDecisionId = () => `d-${Date.now().toString(36)}`;
 
-export default function TechStage({ login }: { login: StudentLogin }) {
+// aiResidentIds: 인물 자료가 있어 AI로 말할 수 있는 주민. 나머지 주민은 7장의 고정 질문으로만 말한다.
+export default function TechStage({ login, aiResidentIds }: { login: StudentLogin; aiResidentIds: string[] }) {
   const subscribe = useCallback((l: () => void) => subscribeGroupState(l), []);
   const getSnapshot = useCallback(() => readGroupState(login), [login]);
   const state = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
@@ -43,27 +34,38 @@ export default function TechStage({ login }: { login: StudentLogin }) {
   const grid = useMemo(() => getTerrainGrid(login.terrainId), [login.terrainId]);
   const residents = useMemo(() => getResidents(login.terrainId), [login.terrainId]);
 
-  const [drag, setDrag] = useState<Drag | null>(null);
-  const [pointer, setPointer] = useState<{ x: number; y: number } | null>(null);
-  const [highlight, setHighlight] = useState<CellMark | null>(null);
-  const [flash, setFlash] = useState<{ x: number; y: number } | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
-  const [selected, setSelected] = useState<FacilityId | null>(null);
-  const [selectedFacilityId, setSelectedFacilityId] = useState<string | null>(null);
-  const [selectedCell, setSelectedCell] = useState<Cell | null>(null);
   const [openResident, setOpenResident] = useState<string | null>(null);
   const [submitMessage, setSubmitMessage] = useState<string | null>(null);
-  const noticeTimer = useRef<number | null>(null);
+  const [asking, setAsking] = useState<Set<string>>(() => new Set());
 
-  const showNotice = useCallback((text: string, cell?: { x: number; y: number }) => {
-    setNotice(text);
-    setFlash(cell ?? null);
-    if (noticeTimer.current) window.clearTimeout(noticeTimer.current);
-    noticeTimer.current = window.setTimeout(() => {
-      setNotice(null);
-      setFlash(null);
-    }, 1600);
-  }, []);
+  // 9장 kind 2: 새로 걸린 질문을 주민의 말투로 바꾼다. 실패하거나 8초를 넘기면 서버가 고정 질문을 돌려주고,
+  // 연결이 끊기면 처음 넣어 둔 고정 질문을 그대로 둔다.
+  const rewriteQuestion = useCallback(
+    async (question: PendingQuestion, requests: GroupState["requests"]) => {
+      const request = question.requestId ? requests.find((r) => r.id === question.requestId) : undefined;
+      setAsking((cur) => new Set(cur).add(question.key));
+      const result = await askResident({
+        kind: 2,
+        residentId: question.residentId,
+        facilityId: question.facilityId,
+        ruleId: question.ruleId,
+        request: request && { facilityId: request.facilityId, relation: request.relation, distance: request.distance },
+      });
+      setAsking((cur) => {
+        const next = new Set(cur);
+        next.delete(question.key);
+        return next;
+      });
+      if (!result.ok || result.text === question.text) return;
+      const cur = readGroupState(login);
+      if (!cur.pending.some((p) => p.key === question.key && p.text === question.text)) return;
+      writeGroupState(login, {
+        ...cur,
+        pending: cur.pending.map((p) => (p.key === question.key ? { ...p, text: result.text } : p)),
+      });
+    },
+    [login],
+  );
 
   const ruleInput = useCallback(
     (s: GroupState, facilities: PlacedFacility[]): RuleInput => ({
@@ -79,72 +81,15 @@ export default function TechStage({ login }: { login: StudentLogin }) {
   const commitFacilities = useCallback(
     (s: GroupState, next: PlacedFacility[]) => {
       const { question, hitCounts } = afterChange(ruleInput(s, s.facilities), ruleInput(s, next), s.hitCounts);
-      const pending =
-        question && !s.pending.some((p) => p.key === question.key) ? [...s.pending, question] : s.pending;
+      const isNew = question !== null && !s.pending.some((p) => p.key === question.key);
+      const pending = isNew ? [...s.pending, question] : s.pending;
       writeGroupState(login, { ...s, facilities: next, hitCounts, pending });
+      if (isNew && aiResidentIds.includes(question.residentId)) void rewriteQuestion(question, s.requests);
     },
-    [login, ruleInput],
+    [login, ruleInput, aiResidentIds, rewriteQuestion],
   );
 
-  const tryPlace = useCallback(
-    (s: GroupState, type: FacilityId, x: number, y: number, moving?: PlacedFacility) => {
-      const plan = planPlace({ grid, residents, facilities: s.facilities }, type, x, y, moving);
-      if (!plan.ok) {
-        showNotice(plan.message, plan.cell);
-        return false;
-      }
-      if (plan.changed) commitFacilities(s, plan.next);
-      return true;
-    },
-    [grid, residents, commitFacilities, showNotice],
-  );
-
-  // 끄는 동안 창 전체의 pointer 이벤트를 듣는다(HTML5 drag 대신 pointer 이벤트).
-  // 놓는 자리는 평면도 칸이든 3D 칸이든 cellAtPoint가 찾는다.
-  useEffect(() => {
-    if (!drag || !state) return;
-    const typeOf = drag.from === "palette" ? drag.type : drag.facility.type;
-
-    function onMove(e: PointerEvent) {
-      if (!drag || !state) return;
-      const moved = drag.moved || Math.hypot(e.clientX - drag.startX, e.clientY - drag.startY) > MOVE_THRESHOLD;
-      if (moved !== drag.moved) setDrag({ ...drag, moved });
-      setPointer({ x: e.clientX, y: e.clientY });
-      const cell = cellAtPoint(e.clientX, e.clientY);
-      if (!cell) {
-        setHighlight(null);
-        return;
-      }
-      const ignore = drag.from === "map" ? drag.facility.id : undefined;
-      setHighlight({ ...cell, tone: previewPlace({ grid, residents, facilities: state.facilities }, typeOf, cell, ignore) });
-    }
-
-    function onUp(e: PointerEvent) {
-      if (!drag || !state) return;
-      const action = decideDrop(drag, cellAtPoint(e.clientX, e.clientY));
-      if (action.kind === "togglePalette") {
-        setSelected((cur) => (cur === action.type ? null : action.type));
-        setSelectedFacilityId(null);
-      } else if (action.kind === "place") {
-        tryPlace(state, action.type, action.x, action.y, action.moving);
-      } else if (action.kind === "remove") {
-        commitFacilities(state, planRemove(state.facilities, action.facility.id));
-        showNotice(`지도에서 뺐어요: ${FACILITY_BY_ID[action.facility.type].name}`);
-      }
-      setDrag(null);
-      setPointer(null);
-      setHighlight(null);
-    }
-
-    window.addEventListener("pointermove", onMove);
-    window.addEventListener("pointerup", onUp);
-    window.addEventListener("pointercancel", onUp);
-    return () => {
-      window.removeEventListener("pointermove", onMove);
-      window.removeEventListener("pointerup", onUp);
-      window.removeEventListener("pointercancel", onUp);
-    };
-  }, [drag, state, grid, residents, tryPlace, commitFacilities, showNotice]);
+  const placement = usePlacement({ grid, residents, state, commit: commitFacilities, onResident: handleResidentClick });
 
   const issues = useMemo(
     () =>
@@ -159,76 +104,11 @@ export default function TechStage({ login }: { login: StudentLogin }) {
   const residentsWithQuestion = new Set(state.pending.map((p) => p.residentId));
   const openQuestion = openResident ? state.pending.find((p) => p.residentId === openResident) : undefined;
   const handRaise = state.pending.some((p) => p.handRaise);
-  // 다른 모둠원이 지운 시설을 고르고 있었다면 고르기를 푼다.
-  const selectedFacility = selectedFacilityId ? state.facilities.find((f) => f.id === selectedFacilityId) : undefined;
-
-  function startPaletteDrag(type: FacilityId, e: ReactPointerEvent) {
-    e.preventDefault();
-    setDrag({ from: "palette", type, startX: e.clientX, startY: e.clientY, moved: false });
-  }
-
-  function startMapDrag(facility: PlacedFacility, e: ReactPointerEvent) {
-    e.preventDefault();
-    e.stopPropagation();
-    setDrag({ from: "map", facility, startX: e.clientX, startY: e.clientY, moved: false });
-  }
-
-  // 3D에서 칸을 짧게 누르거나 평면도 칸을 눌렀을 때. 무엇을 할지는 decideTap이 정한다.
-  function handleCellTap(cell: Cell) {
-    if (!state) return;
-    const action = decideTap(
-      { type: selected, facilityId: selectedFacility?.id ?? null },
-      state.facilities,
-      residents,
-      cell,
-    );
-    switch (action.kind) {
-      case "resident":
-        handleResidentClick(action.residentId);
-        break;
-      case "selectFacility":
-        setSelected(null);
-        setSelectedCell(null);
-        setSelectedFacilityId(action.facilityId);
-        break;
-      case "clearFacility":
-        setSelectedFacilityId(null);
-        break;
-      case "place":
-        tryPlace(state, action.type, action.x, action.y);
-        break;
-      case "move":
-        if (tryPlace(state, action.facility.type, action.x, action.y, action.facility)) setSelectedFacilityId(null);
-        break;
-      case "selectCell":
-        setSelectedCell(action.cell);
-        break;
-    }
-  }
-
-  function handleHover(cell: Cell | null) {
-    if (!state) return;
-    const movingType = selectedFacility?.type;
-    const type = selected ?? movingType;
-    if (!cell || !type) {
-      setHighlight(null);
-      return;
-    }
-    setHighlight({ ...cell, tone: previewPlace({ grid, residents, facilities: state.facilities }, type, cell, selectedFacility?.id) });
-  }
-
-  function deleteSelected() {
-    if (!state || !selectedFacility) return;
-    commitFacilities(state, planRemove(state.facilities, selectedFacility.id));
-    showNotice(`지도에서 지웠어요: ${FACILITY_BY_ID[selectedFacility.type].name}`);
-    setSelectedFacilityId(null);
-  }
-
   function handleResidentClick(residentId: string) {
     if (state?.pending.some((p) => p.residentId === residentId)) {
       setOpenResident(residentId);
     } else {
-      showNotice(`${RESIDENT_BY_ID[residentId]?.name ?? "주민"}에게서 온 질문은 아직 없어요`);
+      placement.showNotice(`${RESIDENT_BY_ID[residentId]?.name ?? "주민"}에게서 온 질문은 아직 없어요`);
     }
   }
 
@@ -240,7 +120,7 @@ export default function TechStage({ login }: { login: StudentLogin }) {
       decisions: [
         ...state.decisions,
         {
-          id: `d-${Date.now().toString(36)}`,
+          id: newDecisionId(),
           ruleId: openQuestion.ruleId,
           requestId: openQuestion.requestId,
           facilityId: openQuestion.facilityId,
@@ -274,8 +154,6 @@ export default function TechStage({ login }: { login: StudentLogin }) {
     setSubmitMessage("제출했어요. 지금 지도가 장면 3으로 저장되었어요.");
   }
 
-  const dragType = drag ? (drag.from === "palette" ? drag.type : drag.facility.type) : null;
-
   return (
     <div className="flex flex-col gap-4 pb-56">
       {handRaise && (
@@ -285,7 +163,7 @@ export default function TechStage({ login }: { login: StudentLogin }) {
       )}
 
       <div className="grid gap-4 lg:grid-cols-[14rem_minmax(0,1fr)_18rem]">
-        <FacilityPalette selected={selected} onPointerDown={startPaletteDrag} />
+        <FacilityPalette selected={placement.selected} onPointerDown={placement.startPaletteDrag} />
 
         <div className="flex flex-col gap-2">
           <MapWorkspace
@@ -295,46 +173,21 @@ export default function TechStage({ login }: { login: StudentLogin }) {
             residents={residents}
             residentsWithQuestion={residentsWithQuestion}
             issueCells={issues}
-            highlight={highlight}
-            flash={flash}
-            selectedCell={selectedCell}
-            selectedFacilityId={selectedFacility?.id ?? null}
-            draggingId={drag?.from === "map" && drag.moved ? drag.facility.id : null}
+            highlight={placement.highlight}
+            flash={placement.flash}
+            selectedCell={placement.selectedCell}
+            selectedFacilityId={placement.selectedFacility?.id ?? null}
+            draggingId={placement.draggingId}
             hint3D="칸을 짧게 누르면 골라져요. 끌면 돌아가고, 두 손가락으로 크게·작게 봐요."
-            onCell3DTap={handleCellTap}
-            onCell3DHover={handleHover}
-            onFlatCellClick={(x, y) => handleCellTap({ x, y })}
+            onCell3DTap={placement.handleCellTap}
+            onCell3DHover={placement.handleHover}
+            onFlatCellClick={(x, y) => placement.handleCellTap({ x, y })}
             onResidentClick={handleResidentClick}
-            onFacilityPointerDown={startMapDrag}
+            onFacilityPointerDown={placement.startMapDrag}
           />
-          <div className="flex min-h-11 flex-wrap items-center gap-2 border-2 border-neutral-300 px-3 py-1.5 text-sm">
-            {selectedFacility ? (
-              <>
-                <span>
-                  고른 시설: <b>{FACILITY_BY_ID[selectedFacility.type].emoji} {FACILITY_BY_ID[selectedFacility.type].name}</b> ({selectedFacility.x}, {selectedFacility.y}) · 옮길 빈 칸을 누르세요.
-                </span>
-                <button type="button" onClick={deleteSelected} className="border-2 border-red-700 px-2 py-1 font-bold text-red-700">
-                  지우기
-                </button>
-                <button type="button" onClick={() => setSelectedFacilityId(null)} className="border-2 border-neutral-700 px-2 py-1 font-bold">
-                  고르기 풀기
-                </button>
-              </>
-            ) : selected ? (
-              <>
-                <span>
-                  고른 종류: <b>{FACILITY_BY_ID[selected].emoji} {FACILITY_BY_ID[selected].name}</b> · 놓을 칸을 누르세요.
-                </span>
-                <button type="button" onClick={() => setSelected(null)} className="border-2 border-neutral-700 px-2 py-1 font-bold">
-                  고르기 풀기
-                </button>
-              </>
-            ) : (
-              <span className="text-neutral-600">시설 판에서 시설을 고르거나, 지도의 시설을 눌러 보세요.</span>
-            )}
-          </div>
+          <PlacementBar p={placement} />
           <p role="status" aria-live="polite" className="min-h-6 text-center font-bold text-red-700">
-            {notice ?? ""}
+            {placement.notice ?? ""}
           </p>
           <ul className="flex flex-wrap gap-x-4 gap-y-1 text-sm" aria-label="토지이용 보는 법">
             {LANDUSE_ORDER.map((k) => (
@@ -347,6 +200,7 @@ export default function TechStage({ login }: { login: StudentLogin }) {
               <span aria-hidden>🧑</span> 주민의 집
             </li>
           </ul>
+          <ShowCityPanel residents={residents.filter((r) => aiResidentIds.includes(r.id))} />
         </div>
 
         <NotebookPanel
@@ -361,21 +215,14 @@ export default function TechStage({ login }: { login: StudentLogin }) {
         />
       </div>
 
-      {drag?.moved && pointer && dragType && (
-        <div
-          aria-hidden
-          className="pointer-events-none fixed z-50 -translate-x-1/2 -translate-y-1/2 text-4xl drop-shadow"
-          style={{ left: pointer.x, top: pointer.y }}
-        >
-          {FACILITY_BY_ID[dragType].emoji}
-        </div>
-      )}
+      <DragGhost p={placement} />
 
       {openQuestion && RESIDENT_BY_ID[openQuestion.residentId] && (
         <DialogBox
-          key={openQuestion.key}
+          key={`${openQuestion.key}:${asking.has(openQuestion.key) ? "wait" : "ready"}`}
           resident={RESIDENT_BY_ID[openQuestion.residentId]}
           question={openQuestion}
+          loading={asking.has(openQuestion.key)}
           onDecide={handleDecide}
         />
       )}

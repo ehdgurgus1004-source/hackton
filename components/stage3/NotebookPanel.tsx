@@ -5,7 +5,8 @@ import { RESIDENT_BY_ID } from "@/data/residents";
 import { requestStatus, type RequestStatus, type ResidentHome } from "@/lib/rules";
 import type { GroupState } from "@/lib/store";
 
-const STATUS_VIEW: Record<RequestStatus, { mark: string; label: string; className: string }> = {
+// 부탁이 지켜졌는지 보여 주는 표시. 2단계 수첩도 함께 쓴다.
+export const STATUS_VIEW: Record<RequestStatus, { mark: string; label: string; className: string }> = {
   met: { mark: "●", label: "지켜짐", className: "text-green-700" },
   pending: { mark: "○", label: "아직", className: "text-neutral-600" },
   broken: { mark: "▲", label: "어긋남", className: "text-red-700" },

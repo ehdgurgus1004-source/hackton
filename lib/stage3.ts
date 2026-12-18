@@ -1,5 +1,6 @@
 // 3단계(기술): 시설을 놓거나 옮기거나 지운 뒤의 흐름(DESIGN.md 7장 '걸렸을 때의 흐름').
-// 지금은 주민이 7장의 고정 질문으로만 말한다. LLM으로 말투를 고치는 일은 다음 단계에서 붙인다.
+// 여기서는 7장의 고정 질문을 만든다. 인물 자료가 있는 주민은 TechStage가 9장 kind 2로 말투를 바꿔 보고,
+// 실패하면 이 고정 질문이 그대로 남는다.
 import type { FacilityId } from "@/data/facilities";
 import {
   FIXED_QUESTIONS,

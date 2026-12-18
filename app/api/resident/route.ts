@@ -1,6 +1,21 @@
-// POST /api/resident — AI 주민(DESIGN.md 9장). 지금은 kind 1(인터뷰)만 받는다.
-// kind 2·3은 15장 4단계, kind 0은 5단계에서 붙인다.
+// POST /api/resident — AI 주민(DESIGN.md 9장).
+// kind 0 마을 기록원, kind 1 인터뷰, kind 2 걸린 뒤 질문, kind 3 주민에게 보여 주기.
+import { FACILITY_BY_ID } from "@/data/facilities";
+import { getResidents, RESIDENT_BY_ID } from "@/data/residents";
 import { TERRAINS, type TerrainId } from "@/data/terrains";
+import { db } from "@/lib/db";
+import { exampleRequests } from "@/lib/examples";
+import {
+  checkResidentQuestion,
+  cityText,
+  pickFixedQuestion,
+  requestWhenText,
+  RULE_WHEN_PLAIN,
+  showWaitSeconds,
+} from "@/lib/residentAsk";
+import { FIXED_QUESTIONS, type Landuse, type NotebookRequest, type RuleId } from "@/lib/rules";
+import { requireStudent } from "@/lib/serverAuth";
+import { isFacilityId } from "@/lib/sync";
 import {
   FIRST_CHUNK_TIMEOUT_MS,
   finalizeAnswer,
@@ -15,8 +30,18 @@ import {
 } from "@/lib/interview";
 import { knowledgeForKind } from "@/lib/knowledge";
 import { isLlmConfigured, streamText } from "@/lib/llm";
-import { interviewInput, interviewPrompt, recorderInput, recorderPrompt, type HistoryMessage } from "@/lib/prompts";
-import { getResidentProfile } from "@/lib/residentProfiles";
+import {
+  interviewInput,
+  interviewPrompt,
+  recorderInput,
+  recorderPrompt,
+  RULE_QUESTION_INPUT,
+  ruleQuestionPrompt,
+  SHOW_CITY_INPUT,
+  showCityPrompt,
+  type HistoryMessage,
+} from "@/lib/prompts";
+import { getResidentProfile, type ResidentProfile } from "@/lib/residentProfiles";
 import { getTerrainGrid } from "@/lib/map";
 import {
   evidenceText,
@@ -61,6 +86,8 @@ export async function POST(request: Request) {
   if (!body || typeof body !== "object") return jsonError(400, "요청을 읽지 못했어요.");
 
   if (body.kind === 0) return recorder(request, body);
+  if (body.kind === 2) return ruleQuestion(request, body);
+  if (body.kind === 3) return showCity(request, body);
   if (body.kind !== 1) return jsonError(400, "아직 준비되지 않은 기능이에요.");
 
   const profile = typeof body.residentId === "string" ? getResidentProfile(body.residentId) : undefined;
@@ -208,4 +235,139 @@ async function recorder(request: Request, body: Record<string, unknown>) {
   return new Response(stream, {
     headers: { "Content-Type": "application/x-ndjson; charset=utf-8", "Cache-Control": "no-store" },
   });
+}
+// ── kind 2·3 공용: 질문 1개를 다 받은 뒤 검사해서 보낸다. 8초 안에 첫 조각이 없거나 실패하면 null ──
+async function askOnce(request: Request, system: string, input: string): Promise<string | null> {
+  if (!isLlmConfigured()) return null;
+  const abort = new AbortController();
+  const onClientAbort = () => abort.abort();
+  request.signal.addEventListener("abort", onClientAbort);
+  const firstTimer = setTimeout(() => abort.abort(), FIRST_CHUNK_TIMEOUT_MS);
+  const totalTimer = setTimeout(() => abort.abort(), TOTAL_TIMEOUT_MS);
+  let raw = "";
+  try {
+    for await (const chunk of streamText({ system, input, signal: abort.signal })) {
+      if (!chunk) continue;
+      clearTimeout(firstTimer);
+      raw += chunk;
+    }
+    return checkResidentQuestion(raw);
+  } catch (error) {
+    console.error("resident question fell back:", error instanceof Error ? error.name : "unknown");
+    return null;
+  } finally {
+    clearTimeout(firstTimer);
+    clearTimeout(totalTimer);
+    abort.abort();
+    request.signal.removeEventListener("abort", onClientAbort);
+  }
+}
+
+function doneResponse(text: string, fallback: boolean, extra?: Record<string, unknown>) {
+  const event: ResidentStreamEvent & Record<string, unknown> = { type: "done", text, fallback, ...extra };
+  return new Response(`${JSON.stringify(event)}\n`, {
+    headers: { "Content-Type": "application/x-ndjson; charset=utf-8", "Cache-Control": "no-store" },
+  });
+}
+
+// 주민 말로 풀어 둔 문장과 고정 질문이 모두 있는 규칙만 받는다.
+const RULE_IDS = Object.keys(RULE_WHEN_PLAIN).filter((id) => id in FIXED_QUESTIONS) as RuleId[];
+
+// ── kind 2: 걸린 뒤 질문(9장). 규칙 판정은 학생 화면의 lib/rules.ts가 이미 했고, 여기서는 말투만 바꾼다 ──
+async function ruleQuestion(request: Request, body: Record<string, unknown>) {
+  const resident = typeof body.residentId === "string" ? RESIDENT_BY_ID[body.residentId] : undefined;
+  if (!resident || !isFacilityId(body.facilityId)) return jsonError(400, "요청을 읽지 못했어요.");
+  const facilityName = FACILITY_BY_ID[body.facilityId].name;
+
+  let when: string;
+  let fixed: string;
+  if (typeof body.ruleId === "string" && RULE_IDS.includes(body.ruleId as RuleId)) {
+    const ruleId = body.ruleId as RuleId;
+    when = RULE_WHEN_PLAIN[ruleId];
+    fixed = FIXED_QUESTIONS[ruleId];
+  } else {
+    const r = body.request as Record<string, unknown> | undefined;
+    const ok =
+      r &&
+      isFacilityId(r.facilityId) &&
+      (r.relation === "within" || r.relation === "beyond") &&
+      Number.isInteger(r.distance) &&
+      (r.distance as number) >= 1 &&
+      (r.distance as number) <= 6;
+    if (!ok) return jsonError(400, "요청을 읽지 못했어요.");
+    when = requestWhenText({ facilityId: r.facilityId as NotebookRequest["facilityId"], relation: r.relation as NotebookRequest["relation"], distance: r.distance as number });
+    fixed = FIXED_QUESTIONS.request;
+  }
+
+  // 인물 자료가 없는 주민(gimpo 밖)은 AI 없이 고정 질문만 한다.
+  const profile = getResidentProfile(resident.id);
+  if (!profile) return doneResponse(fixed, true);
+  const terrain = TERRAINS[profile.terrain as TerrainId];
+  const system = ruleQuestionPrompt(profile, terrain, knowledgeForKind(2), facilityName, when, fixed);
+  const text = await askOnce(request, system, RULE_QUESTION_INPUT);
+  return text ? doneResponse(text, false) : doneResponse(fixed, true);
+}
+
+// ── kind 3: 주민에게 보여 주기(9장). 지도는 서버가 DB에서 읽어 글로 바꾼다. 모둠마다 1분에 1번 ──
+type ShowRecord = { at: string; residentId: string; text: string; fallback: boolean };
+type ResidentShows = { lastAt: string | null; used: Record<string, string[]>; log: ShowRecord[] };
+
+function readShows(value: unknown): ResidentShows {
+  const v = (value && typeof value === "object" ? value : {}) as Partial<ResidentShows>;
+  return {
+    lastAt: typeof v.lastAt === "string" ? v.lastAt : null,
+    used: v.used && typeof v.used === "object" ? v.used : {},
+    log: Array.isArray(v.log) ? v.log.slice(-20) : [],
+  };
+}
+
+async function saveShows(groupId: string, shows: ResidentShows) {
+  const { error } = await db().rpc("merge_group_state", { p_group: groupId, p_patch: { residentShows: shows } });
+  if (error) console.error("residentShows save failed");
+}
+
+async function showCity(request: Request, body: Record<string, unknown>) {
+  const ctx = await requireStudent();
+  if (ctx instanceof Response) return ctx;
+  const { group } = ctx;
+  if (group.open_stage !== 3) return jsonError(403, "선생님이 3단계를 열면 쓸 수 있어요.");
+  if (group.read_only) return jsonError(403, "이 모둠은 읽기만 할 수 있어요.");
+
+  const terrainId = group.terrain_id as TerrainId;
+  const profile = typeof body.residentId === "string" ? getResidentProfile(body.residentId) : undefined;
+  if (!profile || profile.terrain !== terrainId) return jsonError(404, "이 주민에게는 아직 보여 줄 수 없어요.");
+
+  const state = (group.state ?? {}) as Record<string, unknown>;
+  const shows = readShows(state.residentShows);
+  const now = Date.now();
+  const wait = showWaitSeconds(shows.lastAt, now);
+  if (wait > 0) return jsonError(429, `주민에게 보여 주기는 1분에 한 번 할 수 있어요. ${wait}초 뒤에 다시 눌러 보세요.`);
+  // 먼저 시각을 적어 두어 같은 모둠이 겹쳐 누르는 것을 줄인다.
+  shows.lastAt = new Date(now).toISOString();
+  await saveShows(group.id, shows);
+
+  const { data, error } = await db().from("placements").select("id, facility_id, x, y").eq("group_id", group.id);
+  if (error) return jsonError(500, "배치를 읽지 못했어요.");
+  const facilities = (data ?? [])
+    .filter((p) => isFacilityId(p.facility_id))
+    .map((p) => ({ id: String(p.id), type: p.facility_id as NotebookRequest["facilityId"], x: p.x as number, y: p.y as number }));
+  const requests = Array.isArray(state.requests) ? (state.requests as NotebookRequest[]) : exampleRequests(terrainId);
+  const landuse = (state.landuse && typeof state.landuse === "object" ? state.landuse : {}) as Landuse;
+  const residents = getResidents(terrainId);
+  const names = Object.fromEntries(residents.map((r) => [r.id, r.name]));
+  const city = cityText(
+    { grid: getTerrainGrid(terrainId), landuse, facilities, requests: requests.filter((r) => isFacilityId(r?.facilityId)), residents },
+    profile.id,
+    names,
+  );
+
+  const others = residents.map((r) => getResidentProfile(r.id)).filter((p): p is ResidentProfile => !!p && p.id !== profile.id);
+  const system = showCityPrompt(profile, TERRAINS[terrainId], knowledgeForKind(3), city, others);
+  const answer = await askOnce(request, system, SHOW_CITY_INPUT);
+  const used = shows.used[profile.id] ?? [];
+  const text = answer ?? pickFixedQuestion(profile.fixedQuestions, used);
+  if (!answer) shows.used[profile.id] = [...used, text];
+  shows.log = [...shows.log, { at: shows.lastAt, residentId: profile.id, text, fallback: !answer }].slice(-20);
+  await saveShows(group.id, shows);
+  return doneResponse(text, !answer, { residentId: profile.id });
 }
