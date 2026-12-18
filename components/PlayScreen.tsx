@@ -4,6 +4,8 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import InterviewStage, { type InterviewResidentView } from "@/components/stage2/InterviewStage";
 import Map3DButton from "@/components/map/Map3DButton";
+import SocialStage from "@/components/stage1/SocialStage";
+import TerrainPreview from "@/components/map/TerrainPreview";
 import TechStage from "@/components/stage3/TechStage";
 import { TERRAINS } from "@/data/terrains";
 import { CELL_KINDS, CELL_KIND_ORDER } from "@/lib/map";
@@ -13,6 +15,7 @@ import { clearStudentLogin, readStudentLogin, subscribeStudentLogin } from "@/li
 const getServerSnapshot = () => undefined;
 
 const STAGE_TABS = [
+  { stage: 1, label: "1단계 사회 · 문제 찾기" },
   { stage: 2, label: "2단계 가정 · 인터뷰" },
   { stage: 3, label: "3단계 기술 · 도시 짓기" },
 ] as const;
@@ -20,7 +23,7 @@ const STAGE_TABS = [
 export default function PlayScreen({ interviewResidents }: { interviewResidents: InterviewResidentView[] }) {
   const router = useRouter();
   const login = useSyncExternalStore(subscribeStudentLogin, readStudentLogin, getServerSnapshot);
-  const [stage, setStage] = useState<2 | 3>(2);
+  const [stage, setStage] = useState<1 | 2 | 3>(1);
 
   useEffect(() => {
     if (login === null) router.replace("/");
@@ -76,7 +79,9 @@ export default function PlayScreen({ interviewResidents }: { interviewResidents:
         <Map3DButton login={login} />
       </nav>
 
-      {stage === 2 ? (
+      {stage === 1 ? (
+        <SocialStage login={login} />
+      ) : stage === 2 ? (
         <InterviewStage login={login} interviewResidents={interviewResidents} />
       ) : (
         <TechStage login={login} />
@@ -95,6 +100,8 @@ export default function PlayScreen({ interviewResidents }: { interviewResidents:
           </li>
         ))}
       </ul>
+
+      <TerrainPreview currentId={login.terrainId} />
     </div>
   );
 }

@@ -12,7 +12,18 @@ export type Terrain = {
   description: string;
   card: CardRow[];
   map: string[];
-  sprite?: string;
+};
+
+// 입체 보기용 칸 종류별 그림(docs/asset-map.md 지형 8종). 칸 색과 emoji는 lib/map.ts의 CELL_KINDS에 있다.
+export const TERRAIN_KIND_SPRITES: Record<string, string> = {
+  P: "/assets/iso-land/landscapeTiles_067.png",
+  F: "/assets/iso-derived/forest.png",
+  M: "/assets/iso-land/landscapeTiles_036.png",
+  T: "/assets/iso-derived/mudflat.png",
+  S: "/assets/iso-land/landscapeTiles_059.png",
+  R: "/assets/iso-land/landscapeTiles_066.png",
+  L: "/assets/iso-derived/lagoon.png",
+  W: "/assets/iso-derived/sea.png",
 };
 
 export const TERRAINS: Record<TerrainId, Terrain> = {

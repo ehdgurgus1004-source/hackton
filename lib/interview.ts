@@ -33,15 +33,15 @@ export function matchFallback(
   return hit ? hit.answer : fallbackDefault;
 }
 
-// 3문장 이하, 200자 이하로 자른다. 문장 끝은 . ! ? 다음에 빈칸이나 글의 끝이 오는 곳으로 본다.
-export function trimAnswer(text: string): string {
+// 3문장 이하(기록원은 2문장), 200자 이하로 자른다. 문장 끝은 . ! ? 다음에 빈칸이나 글의 끝이 오는 곳으로 본다.
+export function trimAnswer(text: string, maxSentences = MAX_ANSWER_SENTENCES): string {
   const clean = text.replace(/\s+/g, " ").trim();
-  const ends = /[.!?。](["'”’)]*)(?=\s|$)/g;
+  const ends = /[.!?。？](["'”’)]*)(?=\s|$)/g;
   let count = 0;
   let cut = clean.length;
   for (let m = ends.exec(clean); m; m = ends.exec(clean)) {
     count += 1;
-    if (count === MAX_ANSWER_SENTENCES) {
+    if (count === maxSentences) {
       cut = m.index + m[0].length;
       break;
     }

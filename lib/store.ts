@@ -1,8 +1,9 @@
 // 저장은 이 파일에만 둔다. 지금은 브라우저(localStorage)에만 저장하고, 6단계에서 서버 저장으로 바꾼다.
 import type { FacilityId } from "@/data/facilities";
 import { DEFAULT_GROUP_TERRAIN, type TerrainId } from "@/data/terrains";
-import { exampleLanduse, exampleRequests } from "@/lib/examples";
+import { exampleRequests } from "@/lib/examples";
 import type { Landuse, NotebookRequest, PlacedFacility, RuleId } from "@/lib/rules";
+import type { Problem, RecorderStep, RecorderTurn } from "@/lib/social";
 import type { PendingQuestion } from "@/lib/stage3";
 
 export type StudentLogin = {
@@ -67,8 +68,8 @@ export function subscribeStudentLogin(listener: () => void): () => void {
   };
 }
 
-// ── 모둠 상태(3단계) ─────────────────────────────────────────
-// 1단계 화면이 아직 없어서 토지이용은 11장의 예시로, 수첩도 처음에는 예시로 시작한다.
+// ── 모둠 상태 ─────────────────────────────────────────
+// 토지이용은 1단계에서 모둠이 칠한다. 수첩은 처음에 11장의 예시로 시작하고,
 // 2단계에서 처음 부탁을 받으면 예시 수첩은 모둠의 부탁으로 바뀐다.
 
 export type Decision = {
@@ -83,6 +84,11 @@ export type Decision = {
 };
 
 export type GroupState = {
+  problems: Problem[];
+  problemList: string;
+  landuseReason: string;
+  recorder: Partial<Record<RecorderStep, RecorderTurn>>;
+  socialSubmittedAt: string | null;
   landuse: Landuse;
   requests: NotebookRequest[];
   facilities: PlacedFacility[];
@@ -118,7 +124,12 @@ const snapshotKey = (login: StudentLogin, stage: number) => `${groupKey(login)}.
 
 function initialGroupState(terrainId: TerrainId): GroupState {
   return {
-    landuse: exampleLanduse(terrainId),
+    problems: [],
+    problemList: "",
+    landuseReason: "",
+    recorder: {},
+    socialSubmittedAt: null,
+    landuse: {},
     requests: exampleRequests(terrainId),
     facilities: [],
     decisions: [],

@@ -21,6 +21,7 @@ type FlatMapProps = {
   onResidentClick?: (residentId: string) => void;
   onFacilityPointerDown?: (facility: PlacedFacility, e: ReactPointerEvent) => void;
   onCellClick?: (x: number, y: number) => void;
+  problemCells?: { x: number; y: number; label: string }[];
 };
 
 // 평면 보기: 정사각형 칸. 지형은 색, 시설은 emoji. 그림 파일이 없어도 돌아간다.
@@ -37,10 +38,12 @@ export default function FlatMap({
   onResidentClick,
   onFacilityPointerDown,
   onCellClick,
+  problemCells = [],
 }: FlatMapProps) {
   const grid = getTerrainGrid(terrainId);
   const facilityAt = new Map(facilities.map((f) => [cellKey(f.x, f.y), f]));
   const residentAt = new Map(residents.map((r) => [cellKey(r.home.x, r.home.y), r]));
+  const problemAt = new Map(problemCells.map((p) => [cellKey(p.x, p.y), p]));
 
   return (
     <div
@@ -63,6 +66,8 @@ export default function FlatMap({
           if (use) parts.push(`토지이용 ${LANDUSE_KINDS[use].name}`);
           if (facility) parts.push(FACILITY_BY_ID[facility.type].name);
           if (resident) parts.push(`${resident.name}의 집`);
+          const problem = problemAt.get(key);
+          if (problem) parts.push(`문제: ${problem.label}`);
           const label = parts.join(", ");
           return (
             <div
@@ -114,6 +119,16 @@ export default function FlatMap({
                 </span>
               ) : (
                 <span className="relative opacity-70">{info.emoji}</span>
+              )}
+              {problem && (
+                <span
+                  aria-hidden
+                  className="pointer-events-none absolute inset-0 z-10 flex items-start justify-end border-[3px] border-red-600"
+                >
+                  <span className="bg-red-600 px-0.5 text-[clamp(8px,1vw,11px)] font-bold leading-tight text-white">
+                    {problem.label}
+                  </span>
+                </span>
               )}
               {isHighlight && (
                 <span
