@@ -145,6 +145,16 @@ describe("시연 되돌리기", () => {
     expect(Object.values(zones).filter((k) => k === "prob").length).toBeGreaterThanOrEqual(3);
   });
 
+  it("평창 예시 구역은 32x24 땅을 네 구석까지 고르게 쓴다", () => {
+    const zones = Object.entries(seedScenes("pyeongchang")[1].landuse ?? {}).filter(([, k]) => k !== "cons");
+    const quadrants = new Set(zones.map(([key]) => key.split(",").map(Number)).map(([x, y]) => `${x >= 16}${y >= 12}`));
+    expect(quadrants.size).toBe(4);
+    for (const kind of ["res", "com", "ind", "green", "prob"]) {
+      expect(zones.some(([key, k]) => k === kind && Number(key.split(",")[1]) >= 12)).toBe(true);
+      expect(zones.some(([key, k]) => k === kind && Number(key.split(",")[0]) >= 16)).toBe(true);
+    }
+  });
+
   it("시연 가정·기술 장면은 부탁·시설·수첩·평가가 차례로 채워진다", () => {
     const at = (stage: 2 | 3, n: number) => seedStageScene("pyeongchang", stage, n);
     const count = (s: ReturnType<typeof at>, key: string) => ((s.state[key] as unknown[] | undefined) ?? []).length;
