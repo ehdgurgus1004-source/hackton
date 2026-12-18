@@ -6,7 +6,7 @@ import { readKnowledge } from "@/lib/knowledge";
 import { verdictSummary } from "@/lib/portfolio";
 import { normalizeEvaluation } from "@/lib/evaluation";
 import { achievementSection, conversationRows, stateRequests } from "@/lib/teacher";
-import { groupView, readPlacements, readSurveyMarks, readTeacherGroup } from "@/lib/teacherServer";
+import { groupView, readMirror, readPlacements, readSurveyMarks, readTeacherGroup } from "@/lib/teacherServer";
 import { surveyStepOf } from "@/lib/survey";
 import type { TerrainId } from "@/data/terrains";
 
@@ -16,21 +16,31 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
   const { id } = await params;
   const found = await readTeacherGroup(id);
   if (found instanceof Response) return found;
-  const { group, isExample } = found;
+  const { group: realGroup, isExample } = found;
+  const mirror = await readMirror(realGroup, isExample);
+  const group = mirror ? { ...realGroup, ...mirror.row } : realGroup;
 
-  const [placements, snapshots, comments, surveyMarks] = await Promise.all([
+  const [realPlacements, snapshots, comments, realMarks] = await Promise.all([
     readPlacements([group.id]),
     db().from("snapshots").select("stage, state, created_at").eq("group_id", group.id).order("stage"),
     db().from("comments").select("id, x, y, text, read_at, created_at").eq("group_id", group.id).order("created_at"),
     readSurveyMarks([group.id]),
   ]);
-  if (!placements || !surveyMarks || snapshots.error || comments.error) return jsonError(500, "모둠 기록을 읽지 못했어요.");
+  if (!realPlacements || !realMarks || snapshots.error || comments.error) return jsonError(500, "모둠 기록을 읽지 못했어요.");
+  // 시연용 표시에서는 1모둠 땅의 조사 점을 다른 땅에 옮기지 않는다.
+  const surveyMarks = mirror ? [] : realMarks;
+  const placements = mirror
+    ? mirror.placements.map((p) => ({ ...p, group_id: group.id, updated_at: group.updated_at }))
+    : realPlacements;
+  const snapshotRows = mirror
+    ? mirror.snapshots.map((s) => ({ stage: s.stage, state: s.state, created_at: group.updated_at }))
+    : (snapshots.data ?? []);
 
   const unread = (comments.data ?? []).filter((c) => !c.read_at).length;
   const state = group.state ?? {};
   return Response.json({
     isExample,
-    group: groupView(group, placements, unread, surveyMarks),
+    group: groupView(group, placements, unread, surveyMarks, !!mirror),
     conversation: conversationRows(state),
     // 주민 조사를 하지 않은 모둠은 점이 없고 centralProblem도 없다.
     survey: { step: surveyStepOf(group), marks: surveyMarks, centralProblem: state.centralProblem ?? null },
@@ -46,7 +56,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
       evaluation: normalizeEvaluation(state.evaluation),
       verdicts: verdictSummary(Array.isArray(state.interview) ? state.interview : undefined),
     },
-    snapshots: (snapshots.data ?? []).map((s) => ({ stage: s.stage, savedAt: s.created_at, state: s.state })),
+    snapshots: snapshotRows.map((s) => ({ stage: s.stage, savedAt: s.created_at, state: s.state })),
     achievements: [
       { subject: "사회", text: achievementSection(readKnowledge("curriculum-social.md")) },
       { subject: "가정", text: achievementSection(readKnowledge("curriculum-home.md")) },

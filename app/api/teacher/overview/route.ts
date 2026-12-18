@@ -1,7 +1,7 @@
 // GET /api/teacher/overview?classId=: 최근 학급 목록과, 고른 학급(없으면 가장 최근) 모둠 4칸의 관찰판 자료.
 import { db } from "@/lib/db";
 import { jsonError, requireTeacher } from "@/lib/serverAuth";
-import { groupView, readPlacements, readSurveyMarks, readUnreadCounts, type TeacherGroupRow } from "@/lib/teacherServer";
+import { groupView, mirrorForDisplay, readPlacements, readSurveyMarks, readUnreadCounts, type TeacherGroupRow } from "@/lib/teacherServer";
 
 export async function GET(request: Request) {
   const denied = await requireTeacher();
@@ -32,13 +32,16 @@ export async function GET(request: Request) {
   const surveyMarks = await readSurveyMarks(ids);
   if (!surveyMarks) return jsonError(500, "조사 점을 읽지 못했어요.");
   const unread = await readUnreadCounts(ids);
+  const shown = mirrorForDisplay(rows, placements, surveyMarks);
 
   return Response.json({
     classes: classes.map((c) => ({ id: c.id, code: c.code })),
     current: {
       id: current.id,
       code: current.code,
-      groups: rows.map((g) => groupView(g, placements, unread.get(g.id) ?? 0, surveyMarks)),
+      groups: shown.rows.map((g) =>
+        groupView(g, shown.placements, unread.get(g.id) ?? 0, shown.surveyMarks, shown.mirroredIds.has(g.id)),
+      ),
     },
   });
 }

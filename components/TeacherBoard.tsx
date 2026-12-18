@@ -300,7 +300,10 @@ export default function TeacherBoard() {
                       {g.number}모둠
                     </Link>
                   </h2>
-                  <span className="text-neutral-700">{TERRAINS[g.terrainId]?.name}</span>
+                  <span className="text-neutral-700">
+                    {TERRAINS[g.terrainId]?.name}
+                    {g.mirrored && <span className="ml-2 text-xs text-neutral-500">(시연용 모습)</span>}
+                  </span>
                 </div>
 
                 <Link href={`/teacher/group/${g.id}`} aria-label={`${g.number}모둠 자세히 보기`} className="block">

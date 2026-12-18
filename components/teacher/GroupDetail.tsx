@@ -191,6 +191,7 @@ export default function GroupDetail({ groupId }: { groupId: string }) {
         <p className="text-sm text-neutral-700">
           열린 단계: {STAGE_NAME[group.openStage] ?? "아직 안 열림"} · 마지막 활동 {timeLabel(group.lastActivity)}
           {data.isExample && " · 예시 학급"}
+          {group.mirrored && " · 시연용 모습(1모둠을 따라 보여 줘요)"}
         </p>
       </header>
 
