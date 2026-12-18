@@ -76,8 +76,9 @@ describe("기록원의 답과 제출 조건", () => {
   it("문제, 토지이용, 이유, 문제 목록이 모두 있어야 제출된다", () => {
     const problem = { id: "p1", x: 3, y: 3, type: "교통" as const, evidence: "카드" };
     const ok = { problems: [problem], landuse: { "3,3": "res" as const }, landuseReason: "a", problemList: "a" };
-    expect(socialSubmitProblem({ ...ok, problems: [] })).not.toBeNull();
-    expect(socialSubmitProblem({ ...ok, landuse: {} })).toContain("토지이용");
+    expect(socialSubmitProblem({ ...ok, problems: [] })).toBeNull();
+    expect(socialSubmitProblem({ ...ok, problems: [{ ...problem, evidence: " " }] })).not.toBeNull();
+    expect(socialSubmitProblem({ ...ok, landuse: {} })).toContain("구역");
     expect(socialSubmitProblem({ ...ok, landuseReason: "" })).not.toBeNull();
     expect(socialSubmitProblem({ ...ok, problemList: "" })).not.toBeNull();
     expect(socialSubmitProblem(ok)).toBeNull();

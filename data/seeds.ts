@@ -4,7 +4,7 @@ import type { FacilityId } from "@/data/facilities";
 import type { TerrainId } from "@/data/terrains";
 import seedsJson from "@/data/prepared/seeds.json";
 
-export type LanduseKind = "res" | "com" | "green" | "cons";
+export type LanduseKind = "res" | "ind" | "com" | "green" | "cons";
 export type ProblemType = "인구" | "환경" | "교통" | "자원 부족" | "주택" | "지역 격차·갈등" | "재해";
 
 export type SeedRange = { kind: LanduseKind; from: [number, number]; to: [number, number] };
@@ -28,7 +28,7 @@ export type Seed = {
 
 type JsonSeed = (typeof seedsJson.seeds)["gimpo"];
 
-const LANDUSE_BY_NAME: Record<string, LanduseKind> = { 보전: "cons", 주거: "res", 상업: "com", 녹지: "green" };
+const LANDUSE_BY_NAME: Record<string, LanduseKind> = { 보전: "cons", 주거: "res", 산업: "ind", 상업: "com", 녹지: "green" };
 const RELATION_BY_NAME = { in: "within", out: "beyond" } as const;
 
 // seeds.json의 주민 A, B, C는 같은 지형의 주민 id(data/residents.ts)를 순서대로 가리킨다.

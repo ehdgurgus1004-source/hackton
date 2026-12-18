@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { getTerrainGrid, mapSize } from "@/lib/map";
-import { demoSceneStep, demoSurveyStep, isSceneAfter, canMarkSurvey, canSubmitSurvey, nextSurveyStep, parseCentralProblem, surveyStepOf, tallyMarks, applyPending, stickerOf, villagerSpot, SURVEY_STICKERS, type MarkInput, type SurveyMark } from "@/lib/survey";
+import { demoNextStep, demoSceneStep, demoSurveyStep, isSceneAfter, canMarkSurvey, canSubmitSurvey, nextSurveyStep, parseCentralProblem, problemsFromCentral, surveyStepOf, tallyMarks, applyPending, stickerOf, villagerSpot, SURVEY_STICKERS, type MarkInput, type SurveyMark } from "@/lib/survey";
 
 function findCell(pred: (kind: string) => boolean) {
   const grid = getTerrainGrid("gimpo");
@@ -84,11 +84,16 @@ describe("중심 문제", () => {
 });
 
 describe("demoSurveyStep (시연용 1모둠 단추)", () => {
-  const base = { groupNumber: 1, openStage: 1, step: 2 };
+  const base = { groupNumber: 1, openStage: 1, step: 1 };
   it("1모둠만 허용한다", () => {
-    expect(demoSurveyStep({ ...base, action: "next" })).toEqual({ ok: true, step: 3 });
-    expect(demoSurveyStep({ ...base, action: "prev" })).toEqual({ ok: true, step: 1 });
+    expect(demoSurveyStep({ ...base, action: "next" })).toEqual({ ok: true, step: 5 });
+    expect(demoSurveyStep({ ...base, step: 5, action: "prev" })).toEqual({ ok: true, step: 1 });
     expect(demoSurveyStep({ ...base, groupNumber: 2, action: "next" })).toMatchObject({ ok: false, status: 403 });
+  });
+  it("주민 조사 다음은 바로 중심 문제, 그다음 구역 나누기다(다음 주민으로 넘기지 않는다)", () => {
+    expect([0, 1, 5].map((step) => demoNextStep(step, "next"))).toEqual([1, 5, 6]);
+    expect([6, 5].map((step) => demoNextStep(step, "prev"))).toEqual([5, 1]);
+    expect(demoNextStep(3, "next")).toBe(5);
   });
   it("범위 밖과 닫힌 교과는 거절한다", () => {
     expect(demoSurveyStep({ ...base, step: 6, action: "next" })).toMatchObject({ ok: false });
@@ -98,6 +103,17 @@ describe("demoSurveyStep (시연용 1모둠 단추)", () => {
   });
   it("0에서 다음은 조사 시작이다", () => {
     expect(demoSurveyStep({ ...base, step: 0, action: "next" })).toEqual({ ok: true, step: 1 });
+  });
+});
+
+describe("problemsFromCentral", () => {
+  it("중심 문제의 칸마다 문제 하나로 바꾼다", () => {
+    const out = problemsFromCentral({ type: "교통", reason: "버스가 드물다", cells: ["3,4", "5,6"] });
+    expect(out).toEqual([
+      { id: "c1", x: 3, y: 4, type: "교통", evidence: "버스가 드물다" },
+      { id: "c2", x: 5, y: 6, type: "교통", evidence: "버스가 드물다" },
+    ]);
+    expect(problemsFromCentral(null)).toEqual([]);
   });
 });
 

@@ -54,6 +54,9 @@ function Stage1({ login, survey }: { login: StudentLogin; survey: SurveyApi }) {
   return <SocialStage login={login} survey={survey.step === 6 ? survey : undefined} />;
 }
 
+// 시연용 사회 장면 이름: 주민 조사 → 중심 문제 → 구역 나누기
+const SURVEY_SCENE_NAMES: Record<number, string> = { 0: "시작 전", 1: "주민 조사", 2: "주민 조사", 3: "주민 조사", 4: "주민 조사", 5: "중심 문제", 6: "구역 나누기" };
+
 // 시연용(1모둠만): 교사가 교과(단계)를 열면, 그 안의 주민 조사 단계는 1모둠 학생이 이전/다음으로 넘긴다.
 function DemoStepButtons({ login, openStage }: { login: StudentLogin; openStage: number }) {
   const getStep = useCallback(() => readSurveyStep(login), [login]);
@@ -70,7 +73,7 @@ function DemoStepButtons({ login, openStage }: { login: StudentLogin; openStage:
       <button type="button" className={cls} disabled={!canPrev} onClick={() => sendDemoStep(login, "prev")}>
         ◀ 이전
       </button>
-      {scene && <span className="font-bold text-neutral-900">{after ? "활동 후" : "활동 전"}</span>}
+      {scene ? <span className="font-bold text-neutral-900">{after ? "활동 후" : "활동 전"}</span> : <span className="font-bold text-neutral-900">{SURVEY_SCENE_NAMES[step] ?? "주민 조사"}</span>}
       <button type="button" className={cls} disabled={!canNext} onClick={() => sendDemoStep(login, "next")}>
         다음 ▶
       </button>

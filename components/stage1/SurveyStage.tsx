@@ -14,7 +14,7 @@ import type { CentralProblemValue } from "@/components/stage1/SurveyOverview";
 import { getSurveyResidents, SURVEY_EXPRESSIONS, SURVEY_LIMITS, type SurveyResident } from "@/data/survey";
 import { getTerrainGrid } from "@/lib/map";
 import { askResident } from "@/lib/residentFetch";
-import type { StudentLogin } from "@/lib/store";
+import { DEMO_STEP_EVENT, type StudentLogin } from "@/lib/store";
 import { applyPending, stickerOf, SURVEY_STICKERS, villagerSpot, type PendingMark, type SurveyMark, type SurveyMarkOp } from "@/lib/survey";
 import {
   appendTalk,
@@ -104,6 +104,13 @@ export function useSurveyData(enabled: boolean): SurveyApi {
       stopped = true;
       clearTimeout(timer);
     };
+  }, [enabled, refresh]);
+
+  useEffect(() => {
+    if (!enabled) return;
+    const onDemo = () => void refresh();
+    window.addEventListener(DEMO_STEP_EVENT, onDemo);
+    return () => window.removeEventListener(DEMO_STEP_EVENT, onDemo);
   }, [enabled, refresh]);
 
   const send = useCallback(

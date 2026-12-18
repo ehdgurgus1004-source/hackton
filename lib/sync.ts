@@ -73,7 +73,7 @@ export function checkStatePatchValues(terrainId: TerrainId, patch: Record<string
 export function checkSurveyStatePatch(surveyStep: number, patch: Record<string, unknown>, size?: MapSize): { ok: true } | { ok: false; message: string } {
   if (surveyStep >= 1 && surveyStep <= 4) {
     const locked = Object.keys(patch).filter((k) => k !== "centralProblem" && k !== "surveyTalks" && STATE_KEY_STAGE[k] === 1);
-    if (locked.length > 0) return { ok: false, message: "주민 조사 중에는 문제 찍기를 할 수 없어요." };
+    if (locked.length > 0) return { ok: false, message: "주민 조사 중에는 구역 나누기를 할 수 없어요." };
   }
   if (Object.hasOwn(patch, "centralProblem")) {
     if (surveyStep < 5) return { ok: false, message: "종합 지도를 본 뒤에 중심 문제를 정할 수 있어요." };

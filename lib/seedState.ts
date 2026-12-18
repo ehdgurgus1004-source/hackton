@@ -8,6 +8,7 @@ import type { TerrainId } from "@/data/terrains";
 import { getTerrainGrid } from "@/lib/map";
 import { cellDistance, expandLanduse, type NotebookRequest, type PlacedFacility } from "@/lib/rules";
 import { RECORDER_FIXED_QUESTIONS, type Problem } from "@/lib/social";
+import type { CentralProblem } from "@/lib/survey";
 import type { GroupState } from "@/lib/store";
 
 export type DemoLevel = "empty" | "social" | "home" | "tech";
@@ -28,6 +29,49 @@ export const LEVEL_OPEN_STAGE: Record<DemoLevel, 0 | 1 | 2 | 3> = { empty: 0, so
 const SEED_TIME = "2026-01-01T00:00:00.000Z";
 
 export type SceneState = Partial<GroupState> & { facilities: PlacedFacility[] };
+
+// 시연용 예시: 주민 조사(1단계 1~4번)의 점과 중심 문제. 새 좌표를 만들지 않고 11장의 집 칸과 문제 칸을 다시 쓴다.
+export type SeedSurveyMark = { id: string; residentNo: number; seat: number; x: number; y: number; memo: string };
+
+const SURVEY_EXAMPLE_MEMOS: Record<number, [string, string]> = {
+  1: ["걷기 힘들다", "너무 멀다"],
+  2: ["오래 기다린다", "너무 멀다"],
+  3: ["모일 곳이 없다", "위험하다"],
+  4: ["위험하다", "모일 곳이 없다"],
+};
+
+// idPrefix는 survey_marks의 id가 모둠마다 겹치지 않게 앞에 붙인다.
+// survey_marks 표는 16x12 안의 칸만 받으므로, 평창에서도 집 칸과 문제 칸(모두 그 안)만 쓴다.
+export function seedSurveyMarks(terrainId: TerrainId, idPrefix: string): SeedSurveyMark[] {
+  const problems = SEEDS[terrainId].problems;
+  const homes = getResidents(terrainId).map((r) => r.home);
+  const out: SeedSurveyMark[] = [];
+  for (const seat of [1, 2, 3, 4]) {
+    const first = homes[seat - 1] ?? problems[(seat + 1) % problems.length];
+    const second = problems[seat % problems.length];
+    const cells = [first, second].filter((c, i, all) => all.findIndex((d) => d.x === c.x && d.y === c.y) === i);
+    cells.forEach((c, i) => out.push({ id: `${idPrefix}-${seat}-${i + 1}`, residentNo: seat, seat, x: c.x, y: c.y, memo: SURVEY_EXAMPLE_MEMOS[seat][i] }));
+  }
+  return out;
+}
+
+export function seedCentralProblem(terrainId: TerrainId): CentralProblem {
+  const first = SEEDS[terrainId].problems[0];
+  const cells = SEEDS[terrainId].problems.filter((p) => p.type === first.type).map((p) => `${p.x},${p.y}`);
+  return { type: first.type, reason: first.evidence, cells };
+}
+
+// 시연 1모둠의 사회 장면(survey_step): 1 = 주민 조사, 5 = 중심 문제, 6 = 구역 나누기. 예시 자료로 채워 둔다.
+export function seedSurveyScene(terrainId: TerrainId, step: number): { state: Record<string, unknown>; marks: boolean } {
+  if (step === 6) {
+    const { facilities: _f, socialSubmittedAt: _s, ...state } = seedScenes(terrainId)[1];
+    void _f;
+    void _s;
+    return { state, marks: true };
+  }
+  if (step === 5) return { state: { centralProblem: seedCentralProblem(terrainId) }, marks: true };
+  return { state: {}, marks: step >= 1 };
+}
 
 export function seedRequests(terrainId: TerrainId): NotebookRequest[] {
   return SEEDS[terrainId].requests.map((r, i) => ({ id: `ex-${terrainId}-${i + 1}`, ...r }));
@@ -59,6 +103,7 @@ export function seedScenes(terrainId: TerrainId): Record<1 | 2 | 3, SceneState> 
   const scene1: SceneState = {
     problems,
     problemList: seed.problemList,
+    centralProblem: seedCentralProblem(terrainId),
     landuse: expandLanduse(getTerrainGrid(terrainId), seed.landuse),
     landuseReason: seed.landuseReason,
     recorder: {

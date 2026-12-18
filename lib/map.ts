@@ -47,12 +47,22 @@ export const CELL_KIND_ORDER: CellKind[] = ["P", "F", "M", "T", "S", "R", "L", "
 // 토지이용 층(반투명으로 덧칠한다). 흑백 인쇄에서도 보이게 무늬 글자를 함께 둔다.
 export const LANDUSE_KINDS: Record<LanduseKind, { name: string; color: string; mark: string }> = {
   res: { name: "주거", color: "rgba(250, 204, 21, 0.45)", mark: "주" },
-  com: { name: "상업", color: "rgba(239, 68, 68, 0.38)", mark: "상" },
+  ind: { name: "산업", color: "rgba(168, 85, 247, 0.4)", mark: "산" },
   green: { name: "녹지", color: "rgba(34, 197, 94, 0.42)", mark: "녹" },
+  com: { name: "상업", color: "rgba(239, 68, 68, 0.38)", mark: "상" },
   cons: { name: "보전", color: "rgba(30, 64, 175, 0.38)", mark: "보" },
 };
 
-export const LANDUSE_ORDER: LanduseKind[] = ["res", "com", "green", "cons"];
+export const LANDUSE_ORDER: LanduseKind[] = ["res", "ind", "green", "com", "cons"];
+
+// 학생 화면의 구역 이름 옆에 붙이는 쉬운 설명
+export const LANDUSE_HELP: Record<LanduseKind, string> = {
+  res: "사람이 사는 집과 동네",
+  ind: "공장, 일터, 농사 시설",
+  green: "숲, 공원, 쉬는 땅",
+  com: "가게, 시장, 식당",
+  cons: "그대로 지키는 땅(물가, 산)",
+};
 
 function isCellKind(c: string): c is CellKind {
   return c in CELL_KINDS;

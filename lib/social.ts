@@ -156,7 +156,7 @@ export function isSingleQuestion(text: string): boolean {
   return marks === 1;
 }
 
-// 1단계 제출 조건(14장, LESSON 1블록): 문제가 1개 이상, 토지이용을 한 칸 이상 칠함, 근거와 이유, 문제 목록 글.
+// 1단계 제출 조건(14장, LESSON 1블록): 토지이용을 한 칸 이상 칠함, 근거와 이유, 문제 목록 글. 중심 문제는 주민 조사에서 정하고 화면이 따로 본다.
 // 마을 기록원의 질문을 받았다면 답을 쓰고 고칠지 둘지도 정해야 한다. 질문을 받지 않았으면 그 검사는 건너뛴다.
 export function socialSubmitProblem(state: {
   problems: Problem[];
@@ -165,9 +165,8 @@ export function socialSubmitProblem(state: {
   problemList: string;
   recorder?: Partial<Record<RecorderStep, RecorderTurn>>;
 }): string | null {
-  if (state.problems.length === 0) return "지도에 문제를 1개 이상 찍어 주세요.";
   if (state.problems.some((p) => !p.evidence.trim())) return EMPTY_EVIDENCE_MESSAGE;
-  if (Object.keys(state.landuse).length === 0) return "토지이용을 한 칸 이상 칠해 주세요. 붓을 고르고 지도 칸을 눌러 보세요.";
+  if (Object.keys(state.landuse).length === 0) return "구역을 한 칸 이상 칠해 주세요. 구역을 고르고 지도 칸을 눌러 보세요.";
   if (!state.landuseReason.trim()) return "구역을 이렇게 나눈 이유를 써 주세요.";
   for (const step of ["evidence", "map"] as const) {
     const turn = state.recorder?.[step];

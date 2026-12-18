@@ -2,7 +2,7 @@
 import type { ProblemType } from "@/data/seeds";
 import type { TerrainId } from "@/data/terrains";
 import { MAX_MAP_HEIGHT, MAX_MAP_WIDTH, getTerrainGrid, gridSize, inSize, type MapSize } from "@/lib/map";
-import { PROBLEM_TYPES } from "@/lib/social";
+import { MAX_PROBLEMS, PROBLEM_TYPES, type Problem } from "@/lib/social";
 import { getResidents, RESIDENT_BY_ID } from "@/data/residents";
 import { getSurveyResidents, SURVEY_LIMITS, SURVEY_MEMO_CHOICES } from "@/data/survey";
 
@@ -35,12 +35,18 @@ export const DEMO_GROUP_NUMBER = 1;
 export type DemoStepAction = "next" | "prev";
 export type DemoStepCheck = { ok: true; step: number } | { ok: false; status: 400 | 403 | 409; message: string };
 
+// 시연 순서: 주민 조사(1) → 중심 문제 정하기(5) → 구역 나누기(6). 주민을 한 명씩 넘기지 않는다(2~4번은 건너뛴다).
+export function demoNextStep(step: number, action: DemoStepAction): number {
+  if (action === "next") return step === 0 ? 1 : step >= 1 && step <= 4 ? 5 : step === 5 ? 6 : step;
+  return step === 6 ? 5 : step >= 2 && step <= 5 ? 1 : step;
+}
+
 export function demoSurveyStep(input: { groupNumber: number; openStage: number; readOnly?: boolean; step: number; action: unknown }): DemoStepCheck {
   if (input.groupNumber !== DEMO_GROUP_NUMBER) return { ok: false, status: 403, message: "이 단추는 1모둠만 쓸 수 있어요." };
   if (input.action !== "next" && input.action !== "prev") return { ok: false, status: 400, message: "누른 단추를 확인해 주세요." };
   if (input.readOnly) return { ok: false, status: 403, message: "이 모둠은 읽기만 할 수 있어요." };
   if (input.openStage !== 1) return { ok: false, status: 409, message: "지금은 이 교과에서 넘길 단계가 없어요." };
-  const next = input.action === "next" && input.step === 0 ? 1 : nextSurveyStep(input.step, input.action);
+  const next = demoNextStep(input.step, input.action);
   if (next === input.step) return { ok: false, status: 409, message: "더 넘길 수 없어요." };
   return { ok: true, step: next };
 }
@@ -227,6 +233,15 @@ export function parseCentralProblem(value: unknown, size: MapSize = ANY_MAP): Ce
 }
 
 export type SubmitCheck = { ok: true } | { ok: false; message: string };
+
+// 구역 나누기에서는 문제를 따로 찍지 않는다. 모둠이 정한 중심 문제의 칸마다 문제 하나로 저장해, 이후 단계의 자료 모양은 그대로 둔다.
+export function problemsFromCentral(central: CentralProblem | null | undefined): Problem[] {
+  if (!central) return [];
+  return central.cells.slice(0, MAX_PROBLEMS).flatMap((cell, i) => {
+    const [x, y] = cell.split(",").map(Number);
+    return Number.isInteger(x) && Number.isInteger(y) ? [{ id: `c${i + 1}`, x, y, type: central.type, evidence: central.reason }] : [];
+  });
+}
 
 export function canSubmitSurvey(step: number, centralProblem: unknown, size: MapSize = ANY_MAP): SubmitCheck {
   if (step !== 6) return { ok: true };

@@ -3,7 +3,7 @@
 // classes.code는 영문 대문자·숫자 6자리만 되므로 설계서의 EXAMPLE 대신 EXAMPL을 쓴다.
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { DEFAULT_GROUP_TERRAIN, type TerrainId } from "@/data/terrains";
-import { seedGroup, type DemoLevel } from "@/lib/seedState";
+import { seedGroup, seedSurveyMarks, seedSurveyScene, type DemoLevel } from "@/lib/seedState";
 
 export const EXAMPLE_CLASS_CODE = "EXAMPL";
 export const DEMO_TERRAIN: TerrainId = "gimpo";
@@ -77,6 +77,31 @@ export async function applyGroupSeed(
     })
     .eq("id", groupId);
   if (error) fail("모둠 상태 바꾸기", error);
+}
+
+// 시연용 사회 장면(survey_step 1, 5, 6)을 예시 자료로 채운다. 주민 조사 점과 모둠 state만 바꾼다.
+export async function applyDemoSurveyScene(client: SupabaseClient, groupId: string, terrainId: TerrainId, step: number): Promise<void> {
+  const scene = seedSurveyScene(terrainId, step);
+  const { error: clearError } = await client.from("survey_marks").delete().eq("group_id", groupId);
+  if (clearError) fail("survey_marks 지우기", clearError);
+  if (scene.marks) {
+    const rows = seedSurveyMarks(terrainId, `ex-${groupId}`).map((m) => ({
+      id: m.id,
+      group_id: groupId,
+      resident_no: m.residentNo,
+      seat: m.seat,
+      x: m.x,
+      y: m.y,
+      memo: m.memo,
+    }));
+    const { error } = await client.from("survey_marks").insert(rows);
+    if (error) fail("주민 조사 점 넣기", error);
+  }
+  const { error } = await client
+    .from("groups")
+    .update({ state: scene.state, survey_step: step, updated_at: new Date().toISOString() })
+    .eq("id", groupId);
+  if (error) fail("사회 장면 바꾸기", error);
 }
 
 export type SeedResult = { code: string; classId: string; groups: { number: number; terrainId: TerrainId }[] };

@@ -120,7 +120,7 @@ export default function SurveyOverview({
       return;
     }
     const r = await onSave({ type, cells, reason: reason.trim() });
-    setMessage(r.ok ? "중심 문제를 저장했어요. 선생님이 다음으로 넘기면 문제 찍기를 해요." : r.error);
+    setMessage(r.ok ? "중심 문제를 저장했어요. 선생님이 다음으로 넘기면 구역 나누기를 해요." : r.error);
   }
 
   return (

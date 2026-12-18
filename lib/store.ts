@@ -292,9 +292,15 @@ export function sendDemoStep(login: StudentLogin, action: "next" | "prev"): void
     if (!r.ok) {
       e.stepSeq++;
       handleFailure(e, r);
-    } else setTimeout(() => void pollOnce(e), 0);
+    } else {
+      await adoptServerNow(e);
+      if (typeof window !== "undefined") window.dispatchEvent(new Event(DEMO_STEP_EVENT));
+    }
   });
 }
+
+// 시연 장면이 바뀐 뒤 주민 조사 화면도 바로 새로 읽게 알린다.
+export const DEMO_STEP_EVENT = "demo-step-done";
 
 const NO_MARKS: SurveyMark[] = [];
 

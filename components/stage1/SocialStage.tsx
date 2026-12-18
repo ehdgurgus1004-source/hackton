@@ -3,25 +3,23 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type PointerEvent as ReactPointerEvent } from "react";
 import MapWorkspace from "@/components/map/MapWorkspace";
 import { cellAtPoint } from "@/components/map/cellPick";
-import ProblemModal from "@/components/stage1/ProblemModal";
 import RecorderBox from "@/components/stage1/RecorderBox";
 import { overlapOf, SurveyReadOnly } from "@/components/stage1/SurveyOverview";
 import type { SurveyData } from "@/components/stage1/SurveyStage";
-import { getResidents } from "@/data/residents";
-import type { LanduseKind, ProblemType } from "@/data/seeds";
+import { getSurveyResidents } from "@/data/survey";
+import type { LanduseKind } from "@/data/seeds";
 import { TERRAINS } from "@/data/terrains";
-import { CELL_KINDS, getTerrainGrid, LANDUSE_KINDS, LANDUSE_ORDER } from "@/lib/map";
+import { getTerrainGrid, LANDUSE_HELP, LANDUSE_KINDS, LANDUSE_ORDER } from "@/lib/map";
 import {
-  MAX_PROBLEMS,
   MAX_TEXT_LENGTH,
   paintCell,
   RECORDER_FIXED_QUESTIONS,
   socialSubmitProblem,
   WATER_PAINT_MESSAGE,
-  type Problem,
   type RecorderStep,
   type RecorderTurn,
 } from "@/lib/social";
+import { problemsFromCentral } from "@/lib/survey";
 import {
   readGroupState,
   saveSnapshot,
@@ -31,7 +29,7 @@ import {
   type StudentLogin,
 } from "@/lib/store";
 
-type Tool = "problem" | LanduseKind | "erase";
+type Tool = LanduseKind | "erase";
 
 const getServerSnapshot = () => undefined;
 
@@ -42,11 +40,10 @@ export default function SocialStage({ login, survey }: { login: StudentLogin; su
 
   const terrain = TERRAINS[login.terrainId];
   const grid = useMemo(() => getTerrainGrid(login.terrainId), [login.terrainId]);
-  const residents = useMemo(() => getResidents(login.terrainId), [login.terrainId]);
+  const residents = useMemo(() => getSurveyResidents(login.terrainId), [login.terrainId]);
 
-  const [tool, setTool] = useState<Tool>("problem");
+  const [tool, setTool] = useState<Tool>("res");
   const [painting, setPainting] = useState(false);
-  const [openCell, setOpenCell] = useState<{ x: number; y: number } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [waiting, setWaiting] = useState<RecorderStep | null>(null);
   const [submitMessage, setSubmitMessage] = useState<string | null>(null);
@@ -67,7 +64,6 @@ export default function SocialStage({ login, survey }: { login: StudentLogin; su
 
   const paintAt = useCallback(
     (x: number, y: number) => {
-      if (tool === "problem") return;
       const s = readGroupState(login);
       const result = paintCell(grid, s.landuse, x, y, tool);
       if (!result.ok) showNotice(WATER_PAINT_MESSAGE);
@@ -95,11 +91,11 @@ export default function SocialStage({ login, survey }: { login: StudentLogin; su
 
   if (!state) return <p className="p-8 text-center text-neutral-600">불러오는 중…</p>;
 
-  const openProblem = openCell ? (state.problems.find((p) => p.x === openCell.x && p.y === openCell.y) ?? null) : null;
   const paintedCount = Object.keys(state.landuse).length;
+  // 중심 문제는 주민 조사에서 정한다. 조사를 하지 않았거나 시연 예시 장면이면 모둠 state의 문제를 그대로 쓴다.
+  const problems = survey?.centralProblem ? problemsFromCentral(survey.centralProblem) : state.problems;
 
   function handleMapPointerDown(e: ReactPointerEvent) {
-    if (tool === "problem") return;
     const cell = cellAtPoint(e.clientX, e.clientY);
     if (!cell) return;
     e.preventDefault();
@@ -107,40 +103,9 @@ export default function SocialStage({ login, survey }: { login: StudentLogin; su
     setPainting(true);
   }
 
-  // 3D 지도에서 칸을 짧게 눌렀을 때: 문제 찍기 또는 한 칸 칠하기(3D에서는 끌면 카메라가 돌아간다).
+  // 3D에서는 끌면 카메라가 돌아가므로 칸을 짧게 눌러 한 칸씩 칠한다.
   function handleCell3DTap(cell: { x: number; y: number }) {
-    if (tool === "problem") handleCellClick(cell.x, cell.y);
-    else paintAt(cell.x, cell.y);
-  }
-
-  function handleCellClick(x: number, y: number) {
-    if (tool !== "problem") return;
-    const exists = state?.problems.some((p) => p.x === x && p.y === y);
-    if (!exists && (state?.problems.length ?? 0) >= MAX_PROBLEMS) {
-      showNotice(`문제는 ${MAX_PROBLEMS}개까지 찍을 수 있어요.`);
-      return;
-    }
-    setOpenCell({ x, y });
-  }
-
-  function saveProblem(type: ProblemType, evidence: string) {
-    if (!openCell) return;
-    const cell = openCell;
-    update((s) => {
-      const found = s.problems.find((p) => p.x === cell.x && p.y === cell.y);
-      const problems: Problem[] = found
-        ? s.problems.map((p) => (p.id === found.id ? { ...p, type, evidence } : p))
-        : [...s.problems, { id: `p-${Date.now().toString(36)}`, x: cell.x, y: cell.y, type, evidence }];
-      return { ...s, problems };
-    });
-    setOpenCell(null);
-  }
-
-  function deleteProblem() {
-    if (!openCell) return;
-    const cell = openCell;
-    update((s) => ({ ...s, problems: s.problems.filter((p) => !(p.x === cell.x && p.y === cell.y)) }));
-    setOpenCell(null);
+    paintAt(cell.x, cell.y);
   }
 
   function setTurn(step: RecorderStep, turn: RecorderTurn | undefined) {
@@ -164,8 +129,8 @@ export default function SocialStage({ login, survey }: { login: StudentLogin; su
 
     const body =
       step === "evidence"
-        ? { kind: 0, step, terrainId: login.terrainId, problems: s.problems.map(({ type, evidence }) => ({ type, evidence })) }
-        : { kind: 0, step, terrainId: login.terrainId, problems: s.problems, landuse: s.landuse, landuseReason: s.landuseReason };
+        ? { kind: 0, step, terrainId: login.terrainId, problems: problems.map(({ type, evidence }) => ({ type, evidence })) }
+        : { kind: 0, step, terrainId: login.terrainId, problems, landuse: s.landuse, landuseReason: s.landuseReason };
 
     try {
       const res = await fetch("/api/resident", {
@@ -216,12 +181,12 @@ export default function SocialStage({ login, survey }: { login: StudentLogin; su
         return;
       }
     }
-    const problem = socialSubmitProblem(s);
+    const problem = socialSubmitProblem({ ...s, problems });
     if (problem) {
       setSubmitMessage(problem);
       return;
     }
-    const submitted = { ...s, socialSubmittedAt: new Date().toISOString() };
+    const submitted = { ...s, problems, socialSubmittedAt: new Date().toISOString() };
     writeGroupState(login, submitted);
     saveSnapshot(login, 1, submitted);
     setSubmitMessage("제출했어요. 지금 지도가 장면 1로 저장되었어요. 2단계로 넘어가세요.");
@@ -281,17 +246,17 @@ export default function SocialStage({ login, survey }: { login: StudentLogin; su
                 <tr key={row.label} className="border-t border-neutral-300 align-top">
                   <th className="py-1 pr-2 text-left font-bold whitespace-nowrap">{row.label}</th>
                   <td className="py-1">
-                    {row.value}
+                    <span className="whitespace-pre-line">{row.value}</span>
                     <span className="block text-xs text-neutral-500">출처: {row.source}</span>
                   </td>
                 </tr>
               ))}
             </tbody>
           </table>
-          <h3 className="mt-3 font-bold">이 땅에 사는 주민 (가상 인물)</h3>
+          <h3 className="mt-3 font-bold">이 땅에 사는 주민 {residents.length}명 (가상 인물)</h3>
           <ul className="mt-1 flex flex-col gap-1 text-sm">
             {residents.map((r) => (
-              <li key={r.id}>
+              <li key={r.residentId}>
                 <b>{r.name}</b> · {r.intro}
               </li>
             ))}
@@ -302,7 +267,7 @@ export default function SocialStage({ login, survey }: { login: StudentLogin; su
           <MapWorkspace
             terrainId={login.terrainId}
             landuse={state.landuse}
-            problemCells={state.problems.map((p) => ({ x: p.x, y: p.y, label: p.type }))}
+            problemCells={problems.map((p) => ({ x: p.x, y: p.y, label: p.type }))}
             surveyLayer={
               survey && showSurveyLayer && survey.marks.length > 0
                 ? { dots: survey.marks, overlap: overlapOf(survey.marks), picked: survey.centralProblem?.cells }
@@ -311,22 +276,17 @@ export default function SocialStage({ login, survey }: { login: StudentLogin; su
             defaultView="flat"
             showLanduse3D
             showProblems3D
-            hint3D="칸을 짧게 누르면 칠하거나 문제를 찍어요. 끌면 지도가 돌아가요. 많이 칠할 때는 평면도가 편해요."
+            hint3D="칸을 짧게 누르면 구역을 칠해요. 끌면 지도가 돌아가요. 많이 칠할 때는 평면도가 편해요."
             onCell3DTap={handleCell3DTap}
-            onFlatCellClick={tool === "problem" ? handleCellClick : undefined}
             onFlatPointerDown={handleMapPointerDown}
           />
           <p role="status" aria-live="polite" className="min-h-6 text-center font-bold text-red-700">
             {notice ?? ""}
           </p>
           <p className="text-center text-sm text-neutral-600">
-            {tool === "problem"
-              ? "문제가 있다고 본 칸을 누르세요. 찍은 칸을 다시 누르면 고치거나 지울 수 있어요."
-              : tool === "erase"
-                ? "지울 칸을 누르거나 끌어 보세요."
-                : `${LANDUSE_KINDS[tool].name}(으)로 칠할 칸을 누르거나 끌어 보세요.`}
+            {tool === "erase" ? "지울 칸을 누르거나 끌어 보세요." : `${LANDUSE_KINDS[tool].name} 구역으로 칠할 칸을 누르거나 끌어 보세요.`}
           </p>
-          <ul className="flex flex-wrap justify-center gap-x-4 gap-y-1 text-sm" aria-label="토지이용 보는 법">
+          <ul className="flex flex-wrap justify-center gap-x-4 gap-y-1 text-sm" aria-label="구역 보는 법">
             {LANDUSE_ORDER.map((k) => (
               <li key={k} className="flex items-center gap-1.5">
                 <span className="inline-block h-4 w-4 border border-neutral-800" style={{ backgroundColor: LANDUSE_KINDS[k].color }} />
@@ -334,27 +294,20 @@ export default function SocialStage({ login, survey }: { login: StudentLogin; su
               </li>
             ))}
             <li className="flex items-center gap-1.5">
-              <span className="inline-block h-4 w-4 border-2 border-red-600" /> 찍은 문제
+              <span className="inline-block h-4 w-4 border-2 border-red-600" /> 중심 문제 칸
             </li>
           </ul>
         </div>
 
         <div className="flex flex-col gap-3">
           <section className="flex flex-col gap-2 border-2 border-neutral-900 bg-white p-3">
-            <h2 className="font-bold">① 문제 찍기</h2>
-            <div className="flex flex-wrap gap-2">{toolButton("problem", "📍 문제 찍기")}</div>
-            {state.problems.length === 0 ? (
-              <p className="text-sm text-neutral-600">아직 찍은 문제가 없어요.</p>
+            <h2 className="font-bold">① 우리 모둠의 중심 문제</h2>
+            {problems.length === 0 ? (
+              <p className="text-sm text-neutral-600">아직 정한 중심 문제가 없어요. 주민 조사에서 중심 문제를 먼저 정해요.</p>
             ) : (
-              <ol className="flex list-decimal flex-col gap-1 pl-5 text-sm">
-                {state.problems.map((p) => (
-                  <li key={p.id}>
-                    <button type="button" className="text-left underline" onClick={() => { setTool("problem"); setOpenCell({ x: p.x, y: p.y }); }}>
-                      <b>{p.type}</b> · {p.evidence}
-                    </button>
-                  </li>
-                ))}
-              </ol>
+              <p className="text-sm">
+                <b>{problems[0].type}</b> · {problems[0].evidence}
+              </p>
             )}
           </section>
 
@@ -362,7 +315,7 @@ export default function SocialStage({ login, survey }: { login: StudentLogin; su
             buttonLabel="기록원에게 보여 주기"
             turn={state.recorder.evidence}
             waiting={waiting === "evidence"}
-            disabledReason={state.problems.length === 0 ? "지도에 문제를 1개 이상 찍고 근거를 써 주세요." : null}
+            disabledReason={problems.length === 0 ? "중심 문제를 먼저 정해 주세요." : null}
             decisionLabels={{ fix: "문제를 고칠래요", keep: "이대로 둘래요" }}
             onAsk={() => void askRecorder("evidence")}
             onAnswer={(answer) => updateTurn("evidence", { answer })}
@@ -370,11 +323,19 @@ export default function SocialStage({ login, survey }: { login: StudentLogin; su
           />
 
           <section className="flex flex-col gap-2 border-2 border-neutral-900 bg-white p-3">
-            <h2 className="font-bold">② 토지이용 칠하기</h2>
+            <h2 className="font-bold">② 구역 배정</h2>
+            <p className="text-sm text-neutral-600">구역을 하나 고르고, 지도 칸을 눌러 칠해요.</p>
             <div className="flex flex-wrap gap-2">
               {LANDUSE_ORDER.map((k) => toolButton(k, LANDUSE_KINDS[k].name, LANDUSE_KINDS[k].color))}
               {toolButton("erase", "🧽 지우개")}
             </div>
+            <ul className="flex flex-col gap-0.5 text-sm">
+              {LANDUSE_ORDER.map((k) => (
+                <li key={k}>
+                  - <b>{LANDUSE_KINDS[k].name}</b>: {LANDUSE_HELP[k]}
+                </li>
+              ))}
+            </ul>
             <p className="text-sm text-neutral-600">칠한 칸 {paintedCount}개</p>
             <label className="flex flex-col gap-1">
               <span className="text-sm font-bold">구역을 이렇게 나눈 이유</span>
@@ -393,10 +354,10 @@ export default function SocialStage({ login, survey }: { login: StudentLogin; su
             turn={state.recorder.map}
             waiting={waiting === "map"}
             disabledReason={
-              state.problems.length === 0
-                ? "지도에 문제를 1개 이상 찍어 주세요."
+              problems.length === 0
+                ? "중심 문제를 먼저 정해 주세요."
                 : paintedCount === 0
-                  ? "토지이용을 먼저 칠해 주세요."
+                  ? "구역을 먼저 칠해 주세요."
                   : null
             }
             decisionLabels={{ fix: "지도를 고칠래요", keep: "이대로 둘래요" }}
@@ -430,16 +391,6 @@ export default function SocialStage({ login, survey }: { login: StudentLogin; su
         </div>
       </div>
 
-      {openCell && (
-        <ProblemModal
-          key={`${openCell.x},${openCell.y}`}
-          cell={{ ...openCell, terrainName: CELL_KINDS[grid[openCell.y][openCell.x]].name }}
-          existing={openProblem}
-          onSave={saveProblem}
-          onDelete={deleteProblem}
-          onCancel={() => setOpenCell(null)}
-        />
-      )}
     </div>
   );
 }

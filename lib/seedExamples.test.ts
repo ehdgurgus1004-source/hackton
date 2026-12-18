@@ -4,8 +4,8 @@ import { getResidents } from "@/data/residents";
 import { getTerrainGrid, mapSize } from "@/lib/map";
 import { stripInterviewText, verdictSummary } from "@/lib/portfolio";
 import { canPlace, checkAll, requestStatus } from "@/lib/rules";
-import { applyGroupSeed } from "@/lib/seedDb";
-import { LEVEL_OPEN_STAGE, seedFacilities, seedGroup, seedScenes } from "@/lib/seedState";
+import { applyDemoSurveyScene, applyGroupSeed } from "@/lib/seedDb";
+import { LEVEL_OPEN_STAGE, seedFacilities, seedGroup, seedScenes, seedSurveyMarks, seedSurveyScene } from "@/lib/seedState";
 import type { InterviewMessage } from "@/lib/store";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
@@ -114,6 +114,29 @@ describe("시연 되돌리기", () => {
     const rows = techCalls.find((c) => c.table === "placements" && c.op === "insert")?.arg as unknown[];
     expect(rows).toHaveLength(seedFacilities("pyeongchang").length);
     expect(techCalls.find((c) => c.table === "groups")?.arg).not.toHaveProperty("open_stage");
+  });
+
+  it("시연 사회 장면: 주민 조사 점은 16x12 안, 중심 문제와 구역 나누기는 예시 자료로 채운다", async () => {
+    for (const t of TERRAINS) {
+      const marks = seedSurveyMarks(t, "ex-g");
+      expect(new Set(marks.map((m) => m.seat))).toEqual(new Set([1, 2, 3, 4]));
+      expect(marks.every((m) => m.x < 16 && m.y < 12 && getTerrainGrid(t)[m.y][m.x] !== "W")).toBe(true);
+      expect(new Set(marks.map((m) => m.id)).size).toBe(marks.length);
+    }
+    expect(seedSurveyScene("pyeongchang", 1)).toEqual({ state: {}, marks: true });
+    expect(seedSurveyScene("pyeongchang", 5).state).toHaveProperty("centralProblem");
+    const zones = seedSurveyScene("pyeongchang", 6).state;
+    expect(Object.keys(zones.landuse as object).length).toBeGreaterThan(0);
+    expect(zones).toHaveProperty("centralProblem");
+    expect(zones).not.toHaveProperty("socialSubmittedAt");
+    expect(zones).not.toHaveProperty("facilities");
+  });
+
+  it("시연 사회 장면을 DB에 넣으면 점을 지우고 다시 넣은 뒤 단계를 바꾼다", async () => {
+    const calls: Call[] = [];
+    await applyDemoSurveyScene(fakeClient(calls), "g1", "pyeongchang", 6);
+    expect(calls.map((c) => `${c.table}:${c.op}`)).toEqual(["survey_marks:delete", "survey_marks:insert", "groups:update"]);
+    expect(calls[2].arg).toMatchObject({ survey_step: 6 });
   });
 
   it("기술 끝이면 시설이 placements에 들어간다", async () => {
