@@ -21,6 +21,7 @@ import {
 } from "@/data/facilities";
 import { getResidents, RESIDENT_BY_ID } from "@/data/residents";
 import { addRequest, residentsWithoutRequest } from "@/lib/interview";
+import { getMapResidents } from "@/lib/survey";
 import { getTerrainGrid, LANDUSE_KINDS, LANDUSE_ORDER } from "@/lib/map";
 import { requestStatus, type PlacedFacility } from "@/lib/rules";
 import {
@@ -64,6 +65,7 @@ export default function InterviewStage({ login, interviewResidents }: Props) {
     () => getResidents(login.terrainId),
     [login.terrainId],
   );
+  const mapResidents = useMemo(() => getMapResidents(login.terrainId), [login.terrainId]);
   const interviewable = useMemo(
     () =>
       residents.filter((r) => interviewResidents.some((p) => p.id === r.id)),
@@ -202,7 +204,7 @@ export default function InterviewStage({ login, interviewResidents }: Props) {
             terrainId={login.terrainId}
             facilities={s.facilities}
             landuse={s.landuse}
-            residents={residents}
+            residents={mapResidents}
             highlight={placement.highlight}
             flash={placement.flash}
             selectedCell={placement.selectedCell}

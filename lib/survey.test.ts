@@ -1,6 +1,18 @@
 import { describe, expect, it } from "vitest";
 import { getTerrainGrid, mapSize } from "@/lib/map";
-import { demoNextStep, demoSceneOf, demoSceneStep, demoSurveyStep, canMarkSurvey, canSubmitSurvey, nextSurveyStep, parseCentralProblem, problemsFromCentral, surveyStepOf, tallyMarks, applyPending, stickerOf, villagerSpot, SURVEY_STICKERS, type MarkInput, type SurveyMark } from "@/lib/survey";
+import { demoNextStep, demoSceneOf, demoSceneStep, demoSurveyStep, canMarkSurvey, canSubmitSurvey, getMapResidents, nextSurveyStep, parseCentralProblem, problemsFromCentral, surveyStepOf, tallyMarks, applyPending, stickerOf, villagerSpot, SURVEY_STICKERS, type MarkInput, type SurveyMark } from "@/lib/survey";
+import { getResidents } from "@/data/residents";
+
+describe("getMapResidents", () => {
+  it("지형마다 조사에서 만난 4번 주민까지 4명을 돌려준다", () => {
+    for (const t of ["gimpo", "pyeongchang", "sinan", "gangneung"] as const) {
+      const list = getMapResidents(t);
+      expect(list).toHaveLength(4);
+      expect(list.slice(0, 3)).toEqual(getResidents(t));
+    }
+    expect(getMapResidents("pyeongchang")[3].name).toBe("윤보라");
+  });
+});
 
 function findCell(pred: (kind: string) => boolean) {
   const grid = getTerrainGrid("gimpo");

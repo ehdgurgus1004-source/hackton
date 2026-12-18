@@ -11,7 +11,7 @@ import {
   RequestsSection,
   TerrainEditsSection,
 } from "@/components/portfolio/SceneSections";
-import { getResidents } from "@/data/residents";
+import { getMapResidents } from "@/lib/survey";
 import { TERRAINS, type TerrainId } from "@/data/terrains";
 import { problemCells, requestRows, sceneTerrainEdits, type PortfolioState } from "@/lib/portfolio";
 import type { PlacedFacility } from "@/lib/rules";
@@ -60,7 +60,7 @@ export default function ExamplesViewer() {
   const terrain = TERRAINS[group.terrainId];
   const scene = group.scenes[stage];
   const facilities = stage === 3 ? scene.facilities : [];
-  const residents = getResidents(group.terrainId);
+  const residents = getMapResidents(group.terrainId);
   const rows = requestRows(group.terrainId, scene.requests, facilities, stage === 3 ? scene.selfCheck : undefined);
   const info = SCENES[stage - 1];
 

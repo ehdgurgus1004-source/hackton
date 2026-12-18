@@ -5,6 +5,7 @@
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { Map3D, Map3DErrorBoundary, useWebGL } from "@/components/map/map3dLoader";
 import { getResidents } from "@/data/residents";
+import { getMapResidents } from "@/lib/survey";
 import { getTerrainGrid } from "@/lib/map";
 import { issueCells } from "@/lib/mapEdit";
 import { readGroupState, subscribeGroupState, type StudentLogin } from "@/lib/store";
@@ -52,6 +53,7 @@ function Map3DWindow({ login, onClose, onError }: { login: StudentLogin; onClose
   const getSnapshot = useMemo(() => () => readGroupState(login), [login]);
   const state = useSyncExternalStore(subscribeGroupState, getSnapshot, () => undefined);
   const residents = useMemo(() => getResidents(login.terrainId), [login.terrainId]);
+  const mapResidents = useMemo(() => getMapResidents(login.terrainId), [login.terrainId]);
 
   const problemCells = useMemo(
     () =>
@@ -94,7 +96,7 @@ function Map3DWindow({ login, onClose, onError }: { login: StudentLogin; onClose
               terrainId={login.terrainId}
               facilities={state.facilities}
               landuse={state.landuse}
-              residents={residents}
+              residents={mapResidents}
               problemCells={problemCells}
             />
           </Map3DErrorBoundary>

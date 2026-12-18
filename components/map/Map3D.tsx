@@ -80,6 +80,8 @@ function parseRgba(css: string): { color: string; opacity: number } {
 
 // 이름표: 시설과 주민 위에 emoji와 이름을 띄운다. 이름표마다 React 루트를 만드는 drei Html 대신,
 // 캔버스 위의 글자 층 하나에 그리고 매 장면마다 3D 위치를 화면 위치로 옮긴다. 늘 정면을 본다.
+const NAMES_KEY = "map3d-names";
+
 type Label = { key: string; at: [number, number, number]; text: string; tone: "facility" | "resident" | "sticker" | "alert" };
 
 function LabelProjector({ labels, refs }: { labels: Label[]; refs: { current: (HTMLSpanElement | null)[] } }) {
@@ -400,6 +402,22 @@ export default function Map3D({
   const [view, setView] = useState<{ view: CameraView; nonce: number }>({ view: "start", nonce: 0 });
   const [showLanduse, setShowLanduse] = useState(defaultShowLanduse);
   const [showProblems, setShowProblems] = useState(defaultShowProblems);
+  const [showNames, setShowNames] = useState(() => {
+    try {
+      return window.localStorage.getItem(NAMES_KEY) !== "off";
+    } catch {
+      return true;
+    }
+  });
+  function toggleNames() {
+    const next = !showNames;
+    setShowNames(next);
+    try {
+      window.localStorage.setItem(NAMES_KEY, next ? "on" : "off");
+    } catch {
+      // 기억하지 못해도 이번 화면에서는 바뀐다.
+    }
+  }
   const pickRef = useRef<THREE.Group>(null);
 
   const centerOf = (x: number, y: number) => cellCenterOf(x, y, w, h);
@@ -452,6 +470,11 @@ export default function Map3D({
     }
     return out;
   }, [facilities, residents, residentsWithQuestion, stickers, villagers, hf, w, h]);
+  // 이름표를 끄면 건물과 사람 이름만 숨긴다. 붙임 쪽지와 "물어볼 것이 있어요" 알림은 그대로 둔다.
+  const shownLabels = useMemo(
+    () => (showNames ? labels : labels.filter((l) => l.tone === "sticker" || l.tone === "alert")),
+    [labels, showNames],
+  );
 
   function goTo(v: CameraView) {
     setView((prev) => ({ view: v, nonce: prev.nonce + 1 }));
@@ -569,9 +592,9 @@ export default function Map3D({
         <CameraRig view={view.view} nonce={view.nonce} w={w} h={h} />
         <CameraLimits w={w} h={h} />
         <CellPicker pickRef={pickRef} onTap={onCellTap} onHover={onHoverCell} />
-        <LabelProjector labels={labels} refs={labelRefs} />
+        <LabelProjector labels={shownLabels} refs={labelRefs} />
       </Canvas>
-      <LabelLayer labels={labels} refs={labelRefs} />
+      <LabelLayer labels={shownLabels} refs={labelRefs} />
 
       {hint && (
         <p className="pointer-events-none absolute top-2 left-2 max-w-[70%] rounded border border-neutral-700 bg-white/85 px-2 py-1 text-sm text-neutral-900">
@@ -607,6 +630,14 @@ export default function Map3D({
           className={toggleClass(showProblems)}
         >
           문제 표시
+        </button>
+        <button
+          type="button"
+          aria-pressed={showNames}
+          onClick={toggleNames}
+          className={`${toggleClass(showNames)} min-h-11`}
+        >
+          🏷️ 이름표 {showNames ? "켜짐" : "꺼짐"}
         </button>
       </div>
     </div>

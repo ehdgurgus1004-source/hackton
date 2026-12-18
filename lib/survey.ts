@@ -3,7 +3,7 @@ import type { ProblemType } from "@/data/seeds";
 import type { TerrainId } from "@/data/terrains";
 import { MAX_MAP_HEIGHT, MAX_MAP_WIDTH, getTerrainGrid, gridSize, inSize, type MapSize } from "@/lib/map";
 import { MAX_PROBLEMS, PROBLEM_TYPES, type Problem } from "@/lib/social";
-import { getResidents, RESIDENT_BY_ID } from "@/data/residents";
+import { getResidents, RESIDENT_BY_ID, type Resident } from "@/data/residents";
 import { getSurveyResidents, SURVEY_LIMITS, SURVEY_MEMO_CHOICES } from "@/data/survey";
 
 export type SurveyMark = { id: string; residentNo: number; seat: number; x: number; y: number; memo: string };
@@ -199,6 +199,16 @@ export function villagerSpot(terrainId: TerrainId, seat: number): { x: number; y
     }
   }
   return best;
+}
+
+// 지도에 보이는 마을 사람: 집이 있는 주민에 조사에서 만난 4번 주민을 더한다. 규칙 검사와 부탁에는 getResidents를 그대로 쓴다.
+export function getMapResidents(terrainId: TerrainId): Resident[] {
+  const own = getResidents(terrainId);
+  const known = new Set(own.map((r) => r.id));
+  const extra = getSurveyResidents(terrainId)
+    .filter((s) => !known.has(s.residentId))
+    .map((s) => ({ id: s.residentId, terrainId, name: s.name, intro: s.intro, home: villagerSpot(terrainId, s.seat) }));
+  return [...own, ...extra];
 }
 
 export type CellTally = { count: number; residentNos: number[] };

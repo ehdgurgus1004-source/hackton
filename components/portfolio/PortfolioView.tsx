@@ -21,9 +21,8 @@ import {
 import Portfolio3D, { type Scene3D } from "@/components/portfolio/Portfolio3D";
 import PromptsSection from "@/components/portfolio/PromptsSection";
 import { overlapOf, SurveyLegend, SurveyMarkList, type CentralProblemValue } from "@/components/stage1/SurveyOverview";
-import type { SurveyMark } from "@/lib/survey";
+import { getMapResidents, type SurveyMark } from "@/lib/survey";
 import FlatMap from "@/components/map/FlatMap";
-import { getResidents } from "@/data/residents";
 import { HOME_STAGE_FACILITIES } from "@/data/facilities";
 import { TERRAINS, type TerrainId } from "@/data/terrains";
 import {
@@ -108,7 +107,7 @@ export default function PortfolioView({ teacherGroupId }: { teacherGroupId?: str
 
   const sample = data.sample ?? NO_SAMPLE;
   const terrain = TERRAINS[data.terrainId];
-  const residents = getResidents(data.terrainId);
+  const residents = getMapResidents(data.terrainId);
   const s1 = pickScene(1, data.scenes, data.state, data.facilities);
   const s2 = pickScene(2, data.scenes, data.state, data.facilities);
   const s3 = pickScene(3, data.scenes, data.state, data.facilities);

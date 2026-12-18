@@ -3,7 +3,7 @@
 // 교사용 3D 보기: 장면(구역 배정 뒤, 집 짓기 뒤, 완성된 도시)을 골라 돌려 볼 수 있다. 인쇄에서는 빠진다(평면도가 대신한다).
 import { useState } from "react";
 import { Map3D, Map3DErrorBoundary, useWebGL } from "@/components/map/map3dLoader";
-import { getResidents } from "@/data/residents";
+import { getMapResidents } from "@/lib/survey";
 import type { TerrainId } from "@/data/terrains";
 import type { Landuse, PlacedFacility, TerrainEdits } from "@/lib/rules";
 
@@ -23,7 +23,7 @@ export default function Portfolio3D({ terrainId, scenes }: { terrainId: TerrainI
   const [index, setIndex] = useState(scenes.length - 1);
   const [broken, setBroken] = useState(false);
   const scene = scenes[index];
-  const residents = getResidents(terrainId);
+  const residents = getMapResidents(terrainId);
 
   return (
     <section aria-label="3D 보기" className="flex flex-col gap-2 border-2 border-neutral-800 p-3 print:hidden">

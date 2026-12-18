@@ -21,8 +21,7 @@ import {
   VerdictSection,
 } from "@/components/portfolio/SceneSections";
 import { overlapOf, type CentralProblemValue } from "@/components/stage1/SurveyOverview";
-import type { SurveyMark } from "@/lib/survey";
-import { getResidents } from "@/data/residents";
+import { getMapResidents, type SurveyMark } from "@/lib/survey";
 import type { Evaluation } from "@/lib/evaluation";
 import { TERRAINS } from "@/data/terrains";
 import { problemCells, requestRows, sceneTerrainEdits, VERDICT_LABEL, type PortfolioState, type VerdictSummary } from "@/lib/portfolio";
@@ -177,7 +176,7 @@ export default function GroupDetail({ groupId }: { groupId: string }) {
   }
 
   const rowsNow = requestRows(group.terrainId, records.requests, group.facilities, records.selfCheck);
-  const residents = getResidents(group.terrainId);
+  const residents = getMapResidents(group.terrainId);
 
   return (
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-4 p-4">
