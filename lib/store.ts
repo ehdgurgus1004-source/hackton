@@ -3,7 +3,7 @@
 import type { FacilityId } from "@/data/facilities";
 import { DEFAULT_GROUP_TERRAIN, type TerrainId } from "@/data/terrains";
 import { exampleRequests } from "@/lib/examples";
-import type { Landuse, NotebookRequest, PlacedFacility, RuleId } from "@/lib/rules";
+import type { Landuse, NotebookRequest, PlacedFacility, RuleId, TerrainEdits } from "@/lib/rules";
 import type { Problem, RecorderStep, RecorderTurn } from "@/lib/social";
 import type { PendingQuestion } from "@/lib/stage3";
 
@@ -117,6 +117,7 @@ export type GroupState = {
   landuse: Landuse;
   requests: NotebookRequest[];
   facilities: PlacedFacility[];
+  terrainEdits: TerrainEdits;
   decisions: Decision[];
   hitCounts: Record<string, number>;
   pending: PendingQuestion[];
@@ -156,6 +157,7 @@ function initialGroupState(terrainId: TerrainId): GroupState {
     landuse: {},
     requests: exampleRequests(terrainId),
     facilities: [],
+    terrainEdits: {},
     decisions: [],
     hitCounts: {},
     pending: [],

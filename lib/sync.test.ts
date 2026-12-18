@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { signSession, verifySession } from "@/lib/session";
-import { canWriteStage, checkPlacement, splitStatePatch } from "@/lib/sync";
+import { canWriteStage, checkPlacement, checkStatePatchValues, splitStatePatch } from "@/lib/sync";
 import { getTerrainGrid } from "@/lib/map";
 import { getResidents } from "@/data/residents";
 
@@ -28,6 +28,12 @@ describe("단계 검사", () => {
     expect(rejected.sort()).toEqual(["facilities", "hack", "reflection"]);
   });
 
+  it("3단계 키 terrainEdits는 3단계에서만 받는다", () => {
+    const edits = { "2,3": { from: "F", reason: "길" } };
+    expect(splitStatePatch({ terrainEdits: edits }, 3).allowed).toEqual({ terrainEdits: edits });
+    expect(splitStatePatch({ terrainEdits: edits }, 2).rejected).toEqual(["terrainEdits"]);
+  });
+
   it("아무 단계도 안 열렸으면 전부 거부한다", () => {
     expect(Object.keys(splitStatePatch({ landuse: {} }, 0).allowed)).toEqual([]);
   });
@@ -36,6 +42,13 @@ describe("단계 검사", () => {
 describe("배치 충돌 검사", () => {
   const land = findCell("gimpo", (k, x, y) => k === "P" && !getResidents("gimpo").some((r) => r.home.x === x && r.home.y === y));
   const water = findCell("gimpo", (k) => k === "W");
+
+  it("바뀐 지도로 검사한다: 고른 땅에는 놓을 수 있고, 물 칸 기록은 물을 풀지 못한다", () => {
+    const forest = findCell("gimpo", (k, x, y) => k === "F" && !getResidents("gimpo").some((r) => r.home.x === x && r.home.y === y));
+    const edits = { [`${forest.x},${forest.y}`]: { from: "F" as const, reason: "길" }, [`${water.x},${water.y}`]: { from: "F" as const, reason: "x" } };
+    expect(checkPlacement("gimpo", [], { id: "a", type: "house", ...forest }, false, edits).ok).toBe(true);
+    expect(checkPlacement("gimpo", [], { id: "a", type: "house", ...water }, false, edits)).toMatchObject({ reason: "water" });
+  });
 
   it("빈 땅에는 놓을 수 있다", () => {
     expect(checkPlacement("gimpo", [], { id: "a", type: "house", ...land }, false).ok).toBe(true);
@@ -76,5 +89,22 @@ describe("로그인 쿠키 서명", () => {
 
   it("기한이 지나면 거부한다", () => {
     expect(verifySession(signSession(session, secret), secret, 3_000_000_000_000)).toBeNull();
+  });
+});
+
+describe("checkStatePatchValues(terrainEdits 서버 검사)", () => {
+  const forest = findCell("gimpo", (k) => k === "F");
+  const plain = findCell("gimpo", (k) => k === "P");
+  const key = (c: { x: number; y: number }) => `${c.x},${c.y}`;
+
+  it("terrainEdits가 없는 patch는 통과", () => {
+    expect(checkStatePatchValues("gimpo", { reflection: "x" })).toEqual({ ok: true });
+  });
+
+  it("숲 칸을 이유와 함께 바꾸는 것은 통과, 평지나 8칸 초과는 거부", () => {
+    expect(checkStatePatchValues("gimpo", { terrainEdits: { [key(forest)]: { from: "F", reason: "길" } } })).toEqual({ ok: true });
+    expect(checkStatePatchValues("gimpo", { terrainEdits: { [key(plain)]: { from: "F", reason: "길" } } }).ok).toBe(false);
+    const nine = Object.fromEntries(Array.from({ length: 9 }, (_, i) => [`${i},0`, { from: "F", reason: "x" }]));
+    expect(checkStatePatchValues("gimpo", { terrainEdits: nine }).ok).toBe(false);
   });
 });

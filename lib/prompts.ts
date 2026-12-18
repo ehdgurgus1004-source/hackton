@@ -71,10 +71,11 @@ export function ruleQuestionPrompt(
   facilityName: string,
   when: string,
   fixedQuestion: string,
+  lead?: string,
 ): string {
   return `${commonResidentPrompt(profile, terrain, knowledge)}
 
-방금 학생 모둠이 도시에 "${facilityName}"을(를) 놓았습니다. 당신에게 걸리는 점은 이것입니다: ${when}.
+${lead ?? `방금 학생 모둠이 도시에 "${facilityName}"을(를) 놓았습니다.`} 당신에게 걸리는 점은 이것입니다: ${when}.
 이 점에 대해 당신의 생활에서 나온 질문을 1개만 하세요. 질문 1문장, 그 앞에 생활 장면 1문장까지 쓸 수 있습니다.
 무엇이 문제인지 직접 말하지 말고, 어디로 옮기라고 하지 마세요.
 참고할 기본 질문: "${fixedQuestion}"`;
@@ -100,7 +101,8 @@ ${neighbours || "- 없음"}
 ${city}
 이 도시에서 하루를 산다고 상상하고, 가장 마음에 걸리는 점 하나에 대해 질문을 1개만 하세요.
 걸리는 점이 없으면, 당신과 다른 처지의 이웃(다른 주민 자료 참고)이 이 도시에서 어떻게 지낼지 묻는 질문을 1개 하세요.
-칭찬, 평가, 점수, 해결책은 말하지 마세요.`;
+칭찬, 평가, 점수, 해결책은 말하지 마세요.
+- ${STUDENT_TEXT_NOTE}`;
 }
 
 export const SHOW_CITY_INPUT = "이 도시를 보고 주민으로서 질문 1개를 하세요.";

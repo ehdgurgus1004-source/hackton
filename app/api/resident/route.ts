@@ -13,7 +13,8 @@ import {
   RULE_WHEN_PLAIN,
   showWaitSeconds,
 } from "@/lib/residentAsk";
-import { FIXED_QUESTIONS, type Landuse, type NotebookRequest, type RuleId } from "@/lib/rules";
+import { applyTerrainEdits, FIXED_QUESTIONS, T8_QUESTIONS, type Landuse, type NotebookRequest, type RuleId } from "@/lib/rules";
+import type { ClearableKind, TerrainEdits } from "@/lib/terrainEdit";
 import { requireStudent } from "@/lib/serverAuth";
 import { isFacilityId } from "@/lib/sync";
 import {
@@ -276,12 +277,21 @@ const RULE_IDS = Object.keys(RULE_WHEN_PLAIN).filter((id) => id in FIXED_QUESTIO
 // ── kind 2: 걸린 뒤 질문(9장). 규칙 판정은 학생 화면의 lib/rules.ts가 이미 했고, 여기서는 말투만 바꾼다 ──
 async function ruleQuestion(request: Request, body: Record<string, unknown>) {
   const resident = typeof body.residentId === "string" ? RESIDENT_BY_ID[body.residentId] : undefined;
-  if (!resident || !isFacilityId(body.facilityId)) return jsonError(400, "요청을 읽지 못했어요.");
-  const facilityName = FACILITY_BY_ID[body.facilityId].name;
+  if (!resident) return jsonError(400, "요청을 읽지 못했어요.");
+  const isTerrain = body.ruleId === "T8";
+  if (!isTerrain && !isFacilityId(body.facilityId)) return jsonError(400, "요청을 읽지 못했어요.");
+  if (isTerrain && body.from !== "F" && body.from !== "M") return jsonError(400, "요청을 읽지 못했어요.");
+  const facilityName = isFacilityId(body.facilityId) ? FACILITY_BY_ID[body.facilityId].name : "";
 
   let when: string;
   let fixed: string;
-  if (typeof body.ruleId === "string" && RULE_IDS.includes(body.ruleId as RuleId)) {
+  let lead: string | undefined;
+  if (isTerrain) {
+    const from = body.from as ClearableKind;
+    when = RULE_WHEN_PLAIN.T8;
+    fixed = T8_QUESTIONS[from];
+    lead = from === "F" ? "방금 학생 모둠이 숲의 나무를 베어 땅을 골랐습니다." : "방금 학생 모둠이 산을 깎아 땅을 골랐습니다.";
+  } else if (typeof body.ruleId === "string" && RULE_IDS.includes(body.ruleId as RuleId)) {
     const ruleId = body.ruleId as RuleId;
     when = RULE_WHEN_PLAIN[ruleId];
     fixed = FIXED_QUESTIONS[ruleId];
@@ -303,7 +313,7 @@ async function ruleQuestion(request: Request, body: Record<string, unknown>) {
   const profile = getResidentProfile(resident.id);
   if (!profile) return doneResponse(fixed, true);
   const terrain = TERRAINS[profile.terrain as TerrainId];
-  const system = ruleQuestionPrompt(profile, terrain, knowledgeForKind(2), facilityName, when, fixed);
+  const system = ruleQuestionPrompt(profile, terrain, knowledgeForKind(2), facilityName, when, fixed, lead);
   const text = await askOnce(request, system, RULE_QUESTION_INPUT);
   return text ? doneResponse(text, false) : doneResponse(fixed, true);
 }
@@ -355,8 +365,16 @@ async function showCity(request: Request, body: Record<string, unknown>) {
   const landuse = (state.landuse && typeof state.landuse === "object" ? state.landuse : {}) as Landuse;
   const residents = getResidents(terrainId);
   const names = Object.fromEntries(residents.map((r) => [r.id, r.name]));
+  const terrainEdits = (state.terrainEdits && typeof state.terrainEdits === "object" ? state.terrainEdits : {}) as TerrainEdits;
   const city = cityText(
-    { grid: getTerrainGrid(terrainId), landuse, facilities, requests: requests.filter((r) => isFacilityId(r?.facilityId)), residents },
+    {
+      grid: applyTerrainEdits(getTerrainGrid(terrainId), terrainEdits),
+      terrainEdits,
+      landuse,
+      facilities,
+      requests: requests.filter((r) => isFacilityId(r?.facilityId)),
+      residents,
+    },
     profile.id,
     names,
   );

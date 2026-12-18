@@ -3,7 +3,7 @@
 import { TERRAINS, type TerrainId } from "@/data/terrains";
 import { db } from "@/lib/db";
 import { jsonError, requireStudent } from "@/lib/serverAuth";
-import type { PlacedFacility } from "@/lib/rules";
+import type { PlacedFacility, TerrainEdits } from "@/lib/rules";
 import { canWriteStage, checkPlacement } from "@/lib/sync";
 
 const UNIQUE_VIOLATION = "23505";
@@ -46,7 +46,7 @@ export async function POST(request: Request) {
   const existing = (rows ?? []).map((p) => ({ id: p.id, type: p.facility_id, x: p.x, y: p.y })) as PlacedFacility[];
 
   const input = { id, type: String(body.type), x: Number(body.x), y: Number(body.y) };
-  const check = checkPlacement(terrainId, existing, input, moving);
+  const check = checkPlacement(terrainId, existing, input, moving, group.state?.terrainEdits as TerrainEdits | undefined);
   if (!check.ok) return jsonError(check.reason === "bad_input" ? 400 : 409, check.message, { reason: check.reason });
 
   const now = new Date().toISOString();

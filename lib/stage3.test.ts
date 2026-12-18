@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { exampleRuleInput } from "@/lib/examples";
 import type { PlacedFacility } from "@/lib/rules";
+import { getTerrainGrid } from "@/lib/map";
+import { T8_QUESTIONS } from "@/lib/rules";
+import { applyTerrainEdits } from "@/lib/terrainEdit";
 import { afterChange, HAND_RAISE_COUNT } from "@/lib/stage3";
 
 const base = { ...exampleRuleInput("gimpo"), facilities: [] as PlacedFacility[] };
@@ -54,5 +57,33 @@ describe("3단계 흐름", () => {
     const house: PlacedFacility = { id: "h", type: "house", x: 9, y: 5 };
     const park: PlacedFacility = { id: "p", type: "park", x: 5, y: 5 };
     expect(afterChange(withFacilities([house]), withFacilities([house, park]), {}).question).toBeNull();
+  });
+});
+
+describe("3단계 T8 질문", () => {
+  const grid = getTerrainGrid("gimpo");
+  const find = (kind: string) => {
+    for (let y = 0; y < grid.length; y++) for (let x = 0; x < grid[y].length; x++) if (grid[y][x] === kind) return { x, y };
+    throw new Error("cell not found");
+  };
+  const edit = (kind: "F" | "M") => {
+    const { x, y } = find(kind);
+    const terrainEdits = { [`${x},${y}`]: { from: kind, reason: "길" } };
+    return { x, y, after: { ...base, grid: applyTerrainEdits(grid, terrainEdits), terrainEdits, facilities: [] as PlacedFacility[] } };
+  };
+
+  it("숲을 고르면 숲 문장, 산을 고르면 산 문장으로 묻는다(시설 종류는 쓰지 않는다)", () => {
+    for (const kind of ["F", "M"] as const) {
+      const { x, y, after } = edit(kind);
+      const { question } = afterChange({ ...base, grid }, after, {});
+      expect(question).toMatchObject({ ruleId: "T8", x, y, text: T8_QUESTIONS[kind], terrainFrom: kind });
+    }
+  });
+
+  it("되돌리면 질문이 없고, 가까이에 자연과 어울리는 시설이 있으면 걸리지 않는다", () => {
+    const { x, y, after } = edit("F");
+    expect(afterChange(after, { ...base, grid }, {}).question).toBeNull();
+    const park: PlacedFacility = { id: "p", type: "park", x, y: y + 1 };
+    expect(afterChange({ ...base, grid }, { ...after, facilities: [park] }, {}).question).toBeNull();
   });
 });

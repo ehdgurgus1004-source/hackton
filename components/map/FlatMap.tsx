@@ -3,7 +3,8 @@ import { FACILITY_BY_ID } from "@/data/facilities";
 import type { Resident } from "@/data/residents";
 import type { TerrainId } from "@/data/terrains";
 import { CELL_KINDS, LANDUSE_KINDS, MAP_WIDTH, getTerrainGrid } from "@/lib/map";
-import { cellKey, type Landuse, type PlacedFacility } from "@/lib/rules";
+import { cellKey, type Landuse, type PlacedFacility, type TerrainEdits } from "@/lib/rules";
+import { CLEARED_COLOR } from "@/lib/model3d";
 
 export type { PlacedFacility };
 
@@ -24,6 +25,8 @@ type FlatMapProps = {
   onFacilityPointerDown?: (facility: PlacedFacility, e: ReactPointerEvent) => void;
   onCellClick?: (x: number, y: number) => void;
   problemCells?: { x: number; y: number; label: string }[];
+  // 3단계에서 고른 땅. 없으면 원래 지도 그대로 그린다.
+  terrainEdits?: TerrainEdits;
 };
 
 // 평면 보기: 정사각형 칸. 지형은 색, 시설은 emoji. 그림 파일이 없어도 돌아간다.
@@ -43,6 +46,7 @@ export default function FlatMap({
   onFacilityPointerDown,
   onCellClick,
   problemCells = [],
+  terrainEdits,
 }: FlatMapProps) {
   const grid = getTerrainGrid(terrainId);
   const facilityAt = new Map(facilities.map((f) => [cellKey(f.x, f.y), f]));
@@ -59,7 +63,8 @@ export default function FlatMap({
       {grid.flatMap((row, y) =>
         row.map((kind, x) => {
           const key = cellKey(x, y);
-          const info = CELL_KINDS[kind];
+          const cleared = terrainEdits !== undefined && Object.hasOwn(terrainEdits, key) && (kind === "F" || kind === "M");
+          const info = cleared ? { name: "고른 땅", color: CLEARED_COLOR, emoji: "" } : CELL_KINDS[kind];
           const facility = facilityAt.get(key);
           const resident = residentAt.get(key);
           const use = landuse[key];

@@ -123,3 +123,11 @@ const TERRAIN_BY_CODE = Object.fromEntries(
 export function terrainShape(kind: CellKind): TerrainShape {
   return TERRAIN_BY_CODE[kind];
 }
+
+// 3단계에서 고른 땅: 나무와 산 덩어리 없이 낮은 흙빛 판.
+export const CLEARED_SHAPE: TerrainShape = { height: 0.2, color: "#a67c52" };
+export const CLEARED_COLOR = CLEARED_SHAPE.color;
+
+export function terrainShapeAt(kind: CellKind, cleared: boolean): TerrainShape {
+  return cleared ? CLEARED_SHAPE : terrainShape(kind);
+}

@@ -10,6 +10,7 @@ import {
   type RuleInput,
 } from "@/lib/rules";
 import { isSingleQuestion } from "@/lib/social";
+import { terrainEditRows } from "@/lib/terrainEdit";
 import { trimAnswer } from "@/lib/interview";
 
 export const SHOW_COOLDOWN_MS = 60_000;
@@ -88,6 +89,17 @@ export function cityText(
     return acc;
   }, {});
   lines.push(LANDUSE_ORDER.map((k) => `${LANDUSE_KINDS[k].name} ${counts[k] ?? 0}칸`).join(", "));
+
+  const changed = terrainEditRows(input.terrainEdits);
+  if (changed.length > 0) {
+    lines.push("", `[모둠이 바꾼 땅: ${changed.length}칸. 원래 땅과 학생이 쓴 이유는 학생이 쓴 자료]`);
+    lines.push('"""');
+    for (const c of changed) {
+      const reason = c.reason.replace(/"""/g, "'''").replace(/\s+/g, " ").trim();
+      lines.push(`- 당신 집에서 ${cellDistance(c, home)}칸, 원래 ${c.fromName}: ${reason}`);
+    }
+    lines.push('"""');
+  }
   return lines.join("\n");
 }
 

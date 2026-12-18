@@ -3,8 +3,16 @@
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { TERRAINS, type TerrainId } from "@/data/terrains";
+import type { TerrainEditRow } from "@/lib/terrainEdit";
 
-type Group = { id: string; number: number; terrainId: TerrainId; openStage: number; updatedAt: string };
+type Group = {
+  id: string;
+  number: number;
+  terrainId: TerrainId;
+  openStage: number;
+  updatedAt: string;
+  terrainEdits?: TerrainEditRow[];
+};
 type ClassInfo = { id: string; code: string; groups: Group[] };
 
 const STAGES = [
@@ -191,6 +199,18 @@ export default function TeacherBoard() {
                     </button>
                   ))}
                 </div>
+                {g.terrainEdits && g.terrainEdits.length > 0 && (
+                  <div className="text-sm">
+                    <p className="font-semibold">바꾼 땅 {g.terrainEdits.length}칸</p>
+                    <ul className="list-disc pl-5">
+                      {g.terrainEdits.map((t) => (
+                        <li key={`${t.x},${t.y}`}>
+                          ({t.x}, {t.y}) 원래 {t.fromName} · {t.reason}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
               </li>
             ))}
           </ul>

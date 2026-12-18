@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { FACILITY_BY_ID } from "@/data/facilities";
 import type { Resident } from "@/data/residents";
 import { HAND_RAISE_TEXT, type PendingQuestion } from "@/lib/stage3";
+import { CLEARED_NAME } from "@/lib/terrainEdit";
 
 type Props = {
   resident: Resident;
@@ -28,7 +29,7 @@ export default function DialogBox({ resident, question, loading = false, onDecid
     return () => window.clearTimeout(timer);
   }, [shown, done, loading]);
 
-  const facilityName = FACILITY_BY_ID[question.facilityId].name;
+  const facilityName = question.terrainFrom ? `고른 땅(원래 ${CLEARED_NAME[question.terrainFrom]})` : FACILITY_BY_ID[question.facilityId].name;
   const where = question.x >= 0 ? `(${question.x}, ${question.y}) ${facilityName}` : facilityName;
   const canSave = action !== null && reason.trim().length > 0;
 

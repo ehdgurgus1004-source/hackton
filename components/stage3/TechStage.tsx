@@ -11,6 +11,9 @@ import { getResidents, RESIDENT_BY_ID } from "@/data/residents";
 import { getTerrainGrid, LANDUSE_KINDS, LANDUSE_ORDER } from "@/lib/map";
 import { issueCells } from "@/lib/mapEdit";
 import type { PlacedFacility, RuleInput } from "@/lib/rules";
+import { applyTerrainEdits, canClear, decideTerrainTap, withTerrainEdit, withoutTerrainEdit } from "@/lib/terrainEdit";
+import type { ClearableKind, TerrainEdits } from "@/lib/terrainEdit";
+import { TerrainReasonDialog, TerrainToolPanel } from "@/components/stage3/TerrainTool";
 import { afterChange, HAND_RAISE_TEXT, type PendingQuestion } from "@/lib/stage3";
 import { askResident } from "@/lib/residentFetch";
 import {
@@ -49,6 +52,7 @@ export default function TechStage({ login, aiResidentIds }: { login: StudentLogi
         residentId: question.residentId,
         facilityId: question.facilityId,
         ruleId: question.ruleId,
+        from: question.terrainFrom,
         request: request && { facilityId: request.facilityId, relation: request.relation, distance: request.distance },
       });
       setAsking((cur) => {
@@ -68,8 +72,9 @@ export default function TechStage({ login, aiResidentIds }: { login: StudentLogi
   );
 
   const ruleInput = useCallback(
-    (s: GroupState, facilities: PlacedFacility[]): RuleInput => ({
-      grid,
+    (s: GroupState, facilities: PlacedFacility[], edits: TerrainEdits = s.terrainEdits): RuleInput => ({
+      grid: applyTerrainEdits(grid, edits),
+      terrainEdits: edits,
       landuse: s.landuse,
       requests: s.requests,
       residents,
@@ -89,15 +94,64 @@ export default function TechStage({ login, aiResidentIds }: { login: StudentLogi
     [login, ruleInput, aiResidentIds, rewriteQuestion],
   );
 
-  const placement = usePlacement({ grid, residents, state, commit: commitFacilities, onResident: handleResidentClick });
+  const [terrainTool, setTerrainTool] = useState(false);
+  const [askCell, setAskCell] = useState<{ x: number; y: number; from: ClearableKind } | null>(null);
+
+  const ruleGrid = useMemo(() => applyTerrainEdits(grid, state?.terrainEdits), [grid, state?.terrainEdits]);
+
+  const placement = usePlacement({ grid: ruleGrid, residents, state, commit: commitFacilities, onResident: handleResidentClick });
 
   const issues = useMemo(
     () =>
       state
-        ? issueCells({ grid, landuse: state.landuse, facilities: state.facilities, requests: state.requests, residents }, residents)
+        ? issueCells(
+            { grid: ruleGrid, terrainEdits: state.terrainEdits, landuse: state.landuse, facilities: state.facilities, requests: state.requests, residents },
+            residents,
+          )
         : [],
-    [state, grid, residents],
+    [state, ruleGrid, residents],
   );
+
+  // 땅이 바뀐 뒤에 새로 걸린 것을 센다. 되돌리면 그 칸의 묻지 않은 T8 질문도 지운다.
+  function commitTerrain(s: GroupState, nextEdits: TerrainEdits, undoneKey?: string) {
+    const { question, hitCounts } = afterChange(ruleInput(s, s.facilities), ruleInput(s, s.facilities, nextEdits), s.hitCounts);
+    const isNew = question !== null && !s.pending.some((p) => p.key === question.key);
+    const kept = undoneKey ? s.pending.filter((p) => p.key !== `T8:${undoneKey}`) : s.pending;
+    writeGroupState(login, { ...s, terrainEdits: nextEdits, hitCounts, pending: isNew ? [...kept, question] : kept });
+    if (isNew && aiResidentIds.includes(question.residentId)) void rewriteQuestion(question, s.requests);
+  }
+
+  function handleTerrainTap(x: number, y: number) {
+    if (!state) return;
+    const tap = decideTerrainTap(
+      { grid, landuse: state.landuse, facilities: state.facilities, residents, terrainEdits: state.terrainEdits },
+      x,
+      y,
+    );
+    if (tap.kind === "blocked") placement.showNotice(tap.message, { x, y });
+    else if (tap.kind === "ask") setAskCell({ x, y, from: tap.from });
+    else {
+      commitTerrain(state, withoutTerrainEdit(state.terrainEdits, x, y), `${x},${y}`);
+      placement.showNotice("땅을 되돌렸어요");
+    }
+  }
+
+  function handleSaveTerrain(reason: string) {
+    const cur = readGroupState(login);
+    if (!askCell) return;
+    const next = withTerrainEdit(cur.terrainEdits, askCell.x, askCell.y, askCell.from, reason);
+    // 창이 열려 있는 사이에 친구가 먼저 바꿨을 수 있어서 다시 확인한다.
+    const check = canClear(
+      { grid, landuse: cur.landuse, facilities: cur.facilities, residents, terrainEdits: cur.terrainEdits },
+      askCell.x,
+      askCell.y,
+    );
+    setAskCell(null);
+    if (!check.ok) placement.showNotice(check.message);
+    else if (next) commitTerrain(cur, next);
+  }
+
+  const onCellTap = (cell: { x: number; y: number }) => (terrainTool ? handleTerrainTap(cell.x, cell.y) : placement.handleCellTap(cell));
 
   if (!state) return <p className="p-8 text-center text-neutral-600">불러오는 중…</p>;
 
@@ -163,13 +217,31 @@ export default function TechStage({ login, aiResidentIds }: { login: StudentLogi
       )}
 
       <div className="grid gap-4 lg:grid-cols-[14rem_minmax(0,1fr)_18rem]">
-        <FacilityPalette selected={placement.selected} onPointerDown={placement.startPaletteDrag} />
+        <div className="flex flex-col gap-3">
+          <FacilityPalette
+            selected={placement.selected}
+            onPointerDown={(type, e) => {
+              setTerrainTool(false);
+              placement.startPaletteDrag(type, e);
+            }}
+          />
+          <TerrainToolPanel
+            active={terrainTool}
+            edits={state.terrainEdits}
+            onToggle={() => {
+              setTerrainTool((v) => !v);
+              placement.setSelected(null);
+              placement.clearSelectedFacility();
+            }}
+          />
+        </div>
 
         <div className="flex flex-col gap-2">
           <MapWorkspace
             terrainId={login.terrainId}
             facilities={state.facilities}
             landuse={state.landuse}
+            terrainEdits={state.terrainEdits}
             residents={residents}
             residentsWithQuestion={residentsWithQuestion}
             issueCells={issues}
@@ -178,10 +250,10 @@ export default function TechStage({ login, aiResidentIds }: { login: StudentLogi
             selectedCell={placement.selectedCell}
             selectedFacilityId={placement.selectedFacility?.id ?? null}
             draggingId={placement.draggingId}
-            hint3D="칸을 짧게 누르면 골라져요. 끌면 돌아가고, 두 손가락으로 크게·작게 봐요."
-            onCell3DTap={placement.handleCellTap}
-            onCell3DHover={placement.handleHover}
-            onFlatCellClick={(x, y) => placement.handleCellTap({ x, y })}
+            hint3D={terrainTool ? "땅 고르기 중: 숲이나 산 칸을 짧게 누르세요." : "칸을 짧게 누르면 골라져요. 끌면 돌아가고, 두 손가락으로 크게·작게 봐요."}
+            onCell3DTap={onCellTap}
+            onCell3DHover={terrainTool ? undefined : placement.handleHover}
+            onFlatCellClick={(x, y) => onCellTap({ x, y })}
             onResidentClick={handleResidentClick}
             onFacilityPointerDown={placement.startMapDrag}
           />
@@ -216,6 +288,8 @@ export default function TechStage({ login, aiResidentIds }: { login: StudentLogi
       </div>
 
       <DragGhost p={placement} />
+
+      {askCell && <TerrainReasonDialog cell={askCell} onSave={handleSaveTerrain} onCancel={() => setAskCell(null)} />}
 
       {openQuestion && RESIDENT_BY_ID[openQuestion.residentId] && (
         <DialogBox

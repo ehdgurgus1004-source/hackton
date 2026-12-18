@@ -4,6 +4,17 @@ import { CARE, NATURE_FRIENDLY, NUISANCE, RESIDENTIAL, type FacilityId } from "@
 import ruleQuestions from "@/data/prepared/rule-questions.json";
 import type { LanduseKind } from "@/data/seeds";
 import { MAP_HEIGHT, MAP_WIDTH, type CellKind } from "@/lib/map";
+import type { ClearableKind, TerrainEdits } from "@/lib/terrainEdit";
+
+export {
+  CLEAR_BLOCKED,
+  MAX_CLEARED_CELLS,
+  applyTerrainEdits,
+  canClear,
+  type ClearCheck,
+  type TerrainEdit,
+  type TerrainEdits,
+} from "@/lib/terrainEdit";
 
 export type Cell = { x: number; y: number };
 export type PlacedFacility = { id: string; type: FacilityId; x: number; y: number };
@@ -25,9 +36,11 @@ export type RuleInput = {
   facilities: PlacedFacility[];
   requests: NotebookRequest[];
   residents: ResidentHome[];
+  // grid는 applyTerrainEdits를 거친 지도. T8은 어느 칸을 바꿨는지 알아야 해서 따로 받는다.
+  terrainEdits?: TerrainEdits;
 };
 
-export type RuleId = "T1" | "T2" | "T3" | "T4" | "T5" | "T6" | "T7";
+export type RuleId = "T1" | "T2" | "T3" | "T4" | "T5" | "T6" | "T7" | "T8";
 
 // 고정 질문과 순서는 data/prepared/rule-questions.json(DESIGN.md 7장)에서 읽는다.
 export const FIXED_QUESTIONS = {
@@ -35,13 +48,28 @@ export const FIXED_QUESTIONS = {
   request: ruleQuestions.requestBroken,
 } satisfies Record<RuleId | "request", string>;
 
+// T8은 원래 땅(숲/산)에 따라 질문이 다르다. FIXED_QUESTIONS.T8은 숲 문장이다.
+export const T8_QUESTIONS: Record<ClearableKind, string> = {
+  F: ruleQuestions.rules.find((r) => r.id === "T8")?.fixedQuestion ?? "",
+  M: ruleQuestions.rules.find((r) => r.id === "T8")?.fixedQuestionMountain ?? "",
+};
+
 // 한 번 놓을 때 여러 개가 새로 걸려도 이 순서로 하나만 묻는다.
 export const QUESTION_ORDER: (RuleId | "request")[] = ruleQuestions.order.map((id) =>
   id === "request_broken" ? "request" : (id as RuleId),
 );
 
 export type Issue =
-  | { kind: "rule"; key: string; ruleId: RuleId; facility: PlacedFacility; residentId: string | null }
+  // T8은 시설이 아니라 고른 땅에 걸린다. 이때 facility는 그 칸 위치만 담은 자리 표시이고
+  // (id가 "terrain:x,y"), from에 원래 땅(F 또는 M)이 들어 있다. 다른 규칙에서는 from이 없다.
+  | {
+      kind: "rule";
+      key: string;
+      ruleId: RuleId;
+      facility: PlacedFacility;
+      residentId: string | null;
+      from?: ClearableKind;
+    }
   | { kind: "request"; key: string; request: NotebookRequest; residentId: string };
 
 export type RequestStatus = "met" | "pending" | "broken";
@@ -153,6 +181,25 @@ export function checkTerrainRules(input: RuleInput): Issue[] {
     }
     // T6: '보전'으로 칠한 칸에 자연과 어울리는 시설 말고 다른 것.
     if (landuse[cellKey(f.x, f.y)] === "cons" && !isNatureFriendly(f.type)) add("T6", f);
+  }
+  // T8: 고른 땅에서 2칸 안에 자연과 어울리는 시설, 저류지, 저수지가 하나도 없다.
+  for (const [key, edit] of Object.entries(input.terrainEdits ?? {})) {
+    const m = /^(\d+),(\d+)$/.exec(key);
+    if (!m) continue;
+    const cell = { x: Number(m[1]), y: Number(m[2]) };
+    if (!inMap(cell.x, cell.y)) continue;
+    const covered = facilitiesWithin(cell, 2).some(
+      (o) => isNatureFriendly(o.type) || o.type === "retention_pond" || o.type === "reservoir",
+    );
+    if (covered) continue;
+    issues.push({
+      kind: "rule",
+      key: `T8:${key}`,
+      ruleId: "T8",
+      facility: { id: `terrain:${key}`, type: "road", ...cell },
+      residentId: nearestResident(residents, cell),
+      from: edit.from,
+    });
   }
   return issues;
 }

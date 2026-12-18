@@ -9,10 +9,12 @@ import {
   findNewIssues,
   issueCountKey,
   pickQuestion,
+  T8_QUESTIONS,
   type Issue,
   type RuleId,
   type RuleInput,
 } from "@/lib/rules";
+import type { ClearableKind } from "@/lib/terrainEdit";
 
 export const HAND_RAISE_COUNT = 3;
 export const HAND_RAISE_TEXT = "선생님께 손을 들어 보세요";
@@ -24,7 +26,9 @@ export type PendingQuestion = {
   requestId: string | null;
   residentId: string;
   text: string;
+  // T8은 시설이 없어 자리 표시 값이다. 화면에는 terrainFrom(원래 땅)으로 '고른 땅'이라고 보인다.
   facilityId: FacilityId;
+  terrainFrom?: ClearableKind;
   x: number;
   y: number;
   handRaise: boolean;
@@ -38,14 +42,17 @@ export type ChangeResult = {
 function questionFrom(issue: Issue, after: RuleInput, handRaise: boolean): PendingQuestion | null {
   if (issue.kind === "rule") {
     if (!issue.residentId) return null;
+    // T8은 시설이 아니라 고른 땅에 걸리므로 원래 땅(from)으로 문장을 고른다.
+    const text = issue.ruleId === "T8" && issue.from ? T8_QUESTIONS[issue.from] : FIXED_QUESTIONS[issue.ruleId];
     return {
       key: issue.key,
       group: issue.ruleId,
       ruleId: issue.ruleId,
       requestId: null,
       residentId: issue.residentId,
-      text: FIXED_QUESTIONS[issue.ruleId],
+      text,
       facilityId: issue.facility.type,
+      terrainFrom: issue.ruleId === "T8" ? issue.from : undefined,
       x: issue.facility.x,
       y: issue.facility.y,
       handRaise,

@@ -3,7 +3,8 @@ import { FACILITY_BY_ID, type FacilityId } from "@/data/facilities";
 import type { TerrainId } from "@/data/terrains";
 import { getResidents } from "@/data/residents";
 import { getTerrainGrid } from "@/lib/map";
-import { canPlace, type PlacedFacility } from "@/lib/rules";
+import { applyTerrainEdits, canPlace, type PlacedFacility, type TerrainEdits } from "@/lib/rules";
+import { validateTerrainEdits } from "@/lib/terrainEdit";
 
 export type Stage = 1 | 2 | 3;
 export const STAGES: Stage[] = [1, 2, 3];
@@ -21,6 +22,7 @@ export const STATE_KEY_STAGE: Record<string, Stage> = {
   interview: 2,
   interviewSubmittedAt: 2,
   decisions: 3,
+  terrainEdits: 3,
   hitCounts: 3,
   pending: 3,
   selfCheck: 3,
@@ -51,6 +53,14 @@ export function splitStatePatch(
   return { allowed, rejected };
 }
 
+// 저장하기 전에 patch 안의 값을 검사한다. 지금은 terrainEdits(8칸 한도, 숲·산 칸만, 이유 필수)만 본다.
+export function checkStatePatchValues(terrainId: TerrainId, patch: Record<string, unknown>): { ok: true } | { ok: false; message: string } {
+  if (Object.hasOwn(patch, "terrainEdits")) {
+    return validateTerrainEdits(getTerrainGrid(terrainId), getResidents(terrainId), patch.terrainEdits);
+  }
+  return { ok: true };
+}
+
 export type PlacementInput = { id: string; type: string; x: number; y: number };
 export type PlacementCheck =
   | { ok: true }
@@ -68,6 +78,7 @@ export function checkPlacement(
   existing: PlacedFacility[],
   input: PlacementInput,
   moving: boolean,
+  terrainEdits?: TerrainEdits | null,
 ): PlacementCheck {
   if (!ID_PATTERN.test(input.id) || !isFacilityId(input.type) || !Number.isInteger(input.x) || !Number.isInteger(input.y)) {
     return { ok: false, reason: "bad_input", message: "배치 정보가 올바르지 않아요." };
@@ -77,7 +88,7 @@ export function checkPlacement(
     return { ok: false, reason: "bad_input", message: moving ? "옮길 시설이 없어요." : "이미 있는 시설이에요." };
   }
   const check = canPlace(
-    { grid: getTerrainGrid(terrainId), residents: getResidents(terrainId), facilities: existing },
+    { grid: applyTerrainEdits(getTerrainGrid(terrainId), terrainEdits), residents: getResidents(terrainId), facilities: existing },
     input.type,
     input.x,
     input.y,

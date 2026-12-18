@@ -15,7 +15,7 @@ import {
   FLOOR_HEIGHT,
   WINDOW_COLOR,
   facilityModel,
-  terrainShape,
+  terrainShapeAt,
   type BuildingModel,
   type FlatKind,
 } from "@/lib/model3d";
@@ -29,7 +29,7 @@ import {
   isTap,
   type PointerSample,
 } from "@/lib/mapEdit";
-import { cellKey, type Cell, type Landuse, type PlacedFacility } from "@/lib/rules";
+import { cellKey, type Cell, type Landuse, type PlacedFacility, type TerrainEdits } from "@/lib/rules";
 import { registerCellResolver } from "@/components/map/cellPick";
 
 export type CellTone = Cell & { tone: "ok" | "bad" };
@@ -52,6 +52,8 @@ export type Map3DProps = {
   selectedFacilityId?: string | null;
   hint?: string;
   onFatal?: () => void;
+  // 3단계에서 고른 땅. 없으면 원래 지도 그대로 그린다.
+  terrainEdits?: TerrainEdits;
 };
 
 type CameraView = "start" | "top" | "south";
@@ -108,9 +110,16 @@ function SmallTree({ position, scale = 1 }: { position: [number, number, number]
 
 // ---------- 지형 ----------
 
-function TerrainCell({ kind, x, y }: { kind: CellKind; x: number; y: number }) {
-  const { height, color } = terrainShape(kind);
+function TerrainCell({ kind, x, y, cleared = false }: { kind: CellKind; x: number; y: number; cleared?: boolean }) {
+  const { height, color } = terrainShapeAt(kind, cleared);
   const [cx, cz] = cellCenter(x, y);
+  if (cleared) {
+    return (
+      <group userData={{ cell: [x, y] }}>
+        <Box size={[1, height, 1]} position={[cx, height / 2, cz]} color={color} />
+      </group>
+    );
+  }
   if (kind === "M") {
     // 위가 좁은 사각뿔: 4각 원기둥을 45도 돌려 칸에 맞춘다.
     return (
@@ -629,22 +638,27 @@ export default function Map3D({
   selectedFacilityId,
   hint,
   onFatal,
+  terrainEdits,
 }: Map3DProps) {
   const grid = useMemo(() => getTerrainGrid(terrainId), [terrainId]);
+  const clearedKey = terrainEdits ? Object.keys(terrainEdits).join("|") : "";
+  const cleared = useMemo(() => new Set(clearedKey ? clearedKey.split("|") : []), [clearedKey]);
+  const isCleared = (x: number, y: number) => cleared.has(cellKey(x, y)) && (grid[y]?.[x] === "F" || grid[y]?.[x] === "M");
   const [view, setView] = useState<{ view: CameraView; nonce: number }>({ view: "start", nonce: 0 });
   const [showLanduse, setShowLanduse] = useState(defaultShowLanduse);
   const [showProblems, setShowProblems] = useState(defaultShowProblems);
   const pickRef = useRef<THREE.Group>(null);
 
-  const groundAt = (x: number, y: number) => terrainShape(grid[y][x]).height;
+  const groundAt = (x: number, y: number) => terrainShapeAt(grid[y][x], isCleared(x, y)).height;
   const facilityCells = new Set(facilities.map((f) => cellKey(f.x, f.y)));
   const residentGround = (r: Resident) =>
-    terrainShape(grid[r.home.y][r.home.x]).height + (facilityCells.has(cellKey(r.home.x, r.home.y)) ? 0.05 : 0);
+    terrainShapeAt(grid[r.home.y][r.home.x], isCleared(r.home.x, r.home.y)).height +
+    (facilityCells.has(cellKey(r.home.x, r.home.y)) ? 0.05 : 0);
   const selectedFacility = selectedFacilityId ? facilities.find((f) => f.id === selectedFacilityId) : undefined;
 
   const labelRefs = useRef<(HTMLSpanElement | null)[]>([]);
   const labels = useMemo<Label[]>(() => {
-    const ground = (x: number, y: number) => terrainShape(grid[y][x]).height;
+    const ground = (x: number, y: number) => terrainShapeAt(grid[y][x], cleared.has(cellKey(x, y))).height;
     const out: Label[] = facilities.map((f) => {
       const [cx, cz] = cellCenter(f.x, f.y);
       const info = FACILITY_BY_ID[f.type as FacilityId];
@@ -665,7 +679,7 @@ export default function Map3D({
       });
     }
     return out;
-  }, [facilities, residents, residentsWithQuestion, grid]);
+  }, [facilities, residents, residentsWithQuestion, grid, cleared]);
 
   function goTo(v: CameraView) {
     setView((prev) => ({ view: v, nonce: prev.nonce + 1 }));
@@ -702,7 +716,9 @@ export default function Map3D({
         />
 
         <group ref={pickRef}>
-          {grid.map((row, y) => row.map((kind, x) => <TerrainCell key={cellKey(x, y)} kind={kind} x={x} y={y} />))}
+          {grid.map((row, y) =>
+            row.map((kind, x) => <TerrainCell key={cellKey(x, y)} kind={kind} x={x} y={y} cleared={isCleared(x, y)} />),
+          )}
 
           {facilities.map((f) => (
             <FacilityOnMap key={f.id} facility={f} ground={groundAt(f.x, f.y)} selected={f.id === selectedFacilityId} />

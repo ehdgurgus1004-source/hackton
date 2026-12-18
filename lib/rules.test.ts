@@ -4,6 +4,9 @@ import { TERRAIN_IDS } from "@/data/terrains";
 import { exampleRuleInput } from "@/lib/examples";
 import { MAP_HEIGHT, MAP_WIDTH, type CellKind } from "@/lib/map";
 import {
+  FIXED_QUESTIONS,
+  QUESTION_ORDER,
+  T8_QUESTIONS,
   canPlace,
   cellDistance,
   checkAll,
@@ -17,6 +20,7 @@ import {
   type PlacedFacility,
   type ResidentHome,
   type RuleInput,
+  type TerrainEdits,
 } from "@/lib/rules";
 import type { FacilityId } from "@/data/facilities";
 
@@ -237,5 +241,34 @@ describe("11장 예시 자료", () => {
       expect(residents).toHaveLength(3);
       for (const r of residents) expect(["R", "L", "W"]).not.toContain(ex.grid[r.home.y][r.home.x]);
     });
+  });
+});
+
+describe("T8: 고른 땅", () => {
+  const edits = { "5,5": { from: "F" as const, reason: "길을 내려고" } };
+  const t8 = (facilities: PlacedFacility[], e: TerrainEdits = edits) =>
+    checkTerrainRules(input({ grid: makeGrid(), facilities, terrainEdits: e })).filter(
+      (i) => i.kind === "rule" && i.ruleId === "T8",
+    );
+
+  it("2칸 안에 자연 시설이 없으면 걸리고 원래 땅이 따라온다", () => {
+    const hits = t8([f("school", 5, 6)]);
+    expect(hits).toHaveLength(1);
+    expect(hits[0]).toMatchObject({ key: "T8:5,5", from: "F", residentId: "far" });
+  });
+
+  it("공원, 저류지, 저수지가 2칸 안에 있으면 안 걸린다", () => {
+    expect(t8([f("park", 5, 7)])).toHaveLength(0);
+    expect(t8([f("retention_pond", 4, 4)])).toHaveLength(0);
+    expect(t8([f("reservoir", 6, 6)])).toHaveLength(0);
+    expect(t8([f("park", 5, 8)])).toHaveLength(1);
+  });
+
+  it("고른 땅이 없으면 걸리지 않고, T4 다음에 묻는다", () => {
+    expect(t8([], {})).toHaveLength(0);
+    const order = QUESTION_ORDER;
+    expect(order.indexOf("T8")).toBe(order.indexOf("T4") + 1);
+    expect(FIXED_QUESTIONS.T8).toBe("여기 있던 나무들이 없어졌네요. 큰비가 오는 날 흙과 빗물은 어디로 갈까요?");
+    expect(T8_QUESTIONS.M).toBe("산을 깎았네요. 깎인 비탈 아래에 사는 사람들은 비 오는 날 괜찮을까요?");
   });
 });

@@ -8,7 +8,7 @@ import FlatMap, { type CellMark } from "@/components/map/FlatMap";
 import { Map3D, Map3DErrorBoundary, useWebGL } from "@/components/map/map3dLoader";
 import type { Resident } from "@/data/residents";
 import type { TerrainId } from "@/data/terrains";
-import type { Cell, Landuse, PlacedFacility } from "@/lib/rules";
+import type { Cell, Landuse, PlacedFacility, TerrainEdits } from "@/lib/rules";
 
 export type MapWorkspaceProps = {
   terrainId: TerrainId;
@@ -20,6 +20,7 @@ export type MapWorkspaceProps = {
   problemCells?: { x: number; y: number; label: string }[];
   // 3D의 '문제 표시' 단추로만 켜는 칸(규칙에 걸린 시설 등)
   issueCells?: Cell[];
+  terrainEdits?: TerrainEdits;
   defaultView?: "3d" | "flat";
   showLanduse3D?: boolean;
   showProblems3D?: boolean;
@@ -80,6 +81,7 @@ export default function MapWorkspace(props: MapWorkspaceProps) {
         selectedCell={selectedCell}
         selectedFacilityId={selectedFacilityId}
         problemCells={problemCells}
+        terrainEdits={props.terrainEdits}
         onResidentClick={props.onResidentClick}
         onFacilityPointerDown={props.onFacilityPointerDown}
         onCellClick={props.onFlatCellClick}
@@ -132,6 +134,7 @@ export default function MapWorkspace(props: MapWorkspaceProps) {
               landuse={landuse}
               residents={residents}
               problemCells={problems3D}
+              terrainEdits={props.terrainEdits}
               residentsWithQuestion={residentsWithQuestion}
               defaultShowLanduse={props.showLanduse3D}
               defaultShowProblems={props.showProblems3D}
