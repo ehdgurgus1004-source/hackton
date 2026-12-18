@@ -7,7 +7,6 @@ import {
   checkTerrainRules,
   requestStatus,
   type NotebookRequest,
-  type RuleId,
   type RuleInput,
 } from "@/lib/rules";
 import { isSingleQuestion } from "@/lib/social";
