@@ -1,0 +1,84 @@
+// 3단계(기술): 시설을 놓거나 옮기거나 지운 뒤의 흐름(DESIGN.md 7장 '걸렸을 때의 흐름').
+// 지금은 주민이 7장의 고정 질문으로만 말한다. LLM으로 말투를 고치는 일은 다음 단계에서 붙인다.
+import type { FacilityId } from "@/data/facilities";
+import {
+  FIXED_QUESTIONS,
+  cellDistance,
+  checkAll,
+  findNewIssues,
+  issueCountKey,
+  pickQuestion,
+  type Issue,
+  type RuleId,
+  type RuleInput,
+} from "@/lib/rules";
+
+export const HAND_RAISE_COUNT = 3;
+export const HAND_RAISE_TEXT = "선생님께 손을 들어 보세요";
+
+export type PendingQuestion = {
+  key: string;
+  group: RuleId | "request";
+  ruleId: RuleId | null;
+  requestId: string | null;
+  residentId: string;
+  text: string;
+  facilityId: FacilityId;
+  x: number;
+  y: number;
+  handRaise: boolean;
+};
+
+export type ChangeResult = {
+  question: PendingQuestion | null;
+  hitCounts: Record<string, number>;
+};
+
+function questionFrom(issue: Issue, after: RuleInput, hitCounts: Record<string, number>): PendingQuestion | null {
+  const handRaise = (hitCounts[issueCountKey(issue)] ?? 0) >= HAND_RAISE_COUNT;
+  if (issue.kind === "rule") {
+    if (!issue.residentId) return null;
+    return {
+      key: issue.key,
+      group: issue.ruleId,
+      ruleId: issue.ruleId,
+      requestId: null,
+      residentId: issue.residentId,
+      text: FIXED_QUESTIONS[issue.ruleId],
+      facilityId: issue.facility.type,
+      x: issue.facility.x,
+      y: issue.facility.y,
+      handRaise,
+    };
+  }
+  // 부탁 어긋남: 그 주민 집에서 가장 가까운 그 시설을 가리킨다.
+  const home = after.residents.find((r) => r.id === issue.residentId)?.home;
+  const offending = after.facilities
+    .filter((f) => f.type === issue.request.facilityId)
+    .sort((a, b) => (home ? cellDistance(a, home) - cellDistance(b, home) : 0))[0];
+  return {
+    key: issue.key,
+    group: "request",
+    ruleId: null,
+    requestId: issue.request.id,
+    residentId: issue.residentId,
+    text: FIXED_QUESTIONS.request,
+    facilityId: issue.request.facilityId,
+    x: offending?.x ?? -1,
+    y: offending?.y ?? -1,
+    handRaise,
+  };
+}
+
+// 바뀌기 전과 뒤를 비교한다. 새로 걸린 것은 모두 횟수를 세고, 질문은 순서대로 하나만 고른다.
+export function afterChange(before: RuleInput, after: RuleInput, hitCounts: Record<string, number>): ChangeResult {
+  const fresh = findNewIssues(checkAll(before), checkAll(after));
+  if (fresh.length === 0) return { question: null, hitCounts };
+
+  const counted = new Set(fresh.map(issueCountKey));
+  const nextCounts = { ...hitCounts };
+  for (const key of counted) nextCounts[key] = (nextCounts[key] ?? 0) + 1;
+
+  const picked = pickQuestion(fresh);
+  return { question: picked ? questionFrom(picked, after, nextCounts) : null, hitCounts: nextCounts };
+}

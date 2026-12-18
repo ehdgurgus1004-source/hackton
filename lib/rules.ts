@@ -1,0 +1,235 @@
+// DESIGN.md 7장. 규칙 검사는 이 파일의 순수 함수만 한다. 화면과 서버가 같은 함수를 쓴다.
+// LLM에게 지도가 옳은지 판정하게 하지 않는다.
+import { CARE, NATURE_FRIENDLY, NUISANCE, RESIDENTIAL, type FacilityId } from "@/data/facilities";
+import type { LanduseKind } from "@/data/seeds";
+import { MAP_HEIGHT, MAP_WIDTH, type CellKind } from "@/lib/map";
+
+export type Cell = { x: number; y: number };
+export type PlacedFacility = { id: string; type: FacilityId; x: number; y: number };
+export type Landuse = Record<string, LanduseKind>; // 키는 "x,y"
+export type RequestRelation = "within" | "beyond";
+export type NotebookRequest = {
+  id: string;
+  residentId: string;
+  facilityId: FacilityId;
+  relation: RequestRelation;
+  distance: number;
+  reason: string;
+};
+export type ResidentHome = { id: string; home: Cell };
+
+export type RuleInput = {
+  grid: CellKind[][];
+  landuse: Landuse;
+  facilities: PlacedFacility[];
+  requests: NotebookRequest[];
+  residents: ResidentHome[];
+};
+
+export type RuleId = "T1" | "T2" | "T3" | "T4" | "T5" | "T6" | "T7";
+
+export const FIXED_QUESTIONS: Record<RuleId | "request", string> = {
+  T1: "큰비가 오면 여기까지 물이 차오를 텐데, 그때 이곳 사람들은 어떻게 될까요?",
+  T2: "창문을 열면 바로 저기가 보이겠네요. 매일 여기서 지내는 사람은 어떤 기분일까요?",
+  T3: "여기는 물이 들고 나는 땅이에요. 이 땅에 기대어 사는 사람과 생물은 어디로 가나요?",
+  T4: "나무를 베고 산을 깎아야 하겠네요. 비가 많이 오는 날 아래쪽 마을은 괜찮을까요?",
+  T5: "이 집에 사는 사람은 아침에 어떻게 밖으로 나가나요?",
+  T6: "여러분이 지키기로 한 땅이에요. 마음이 바뀐 이유가 있나요?",
+  T7: "이 물은 아래쪽 사람들이 마시고 쓰는 물이에요. 흘러 들어가는 것은 없을까요?",
+  request: "제가 전에 부탁드린 것, 기억하세요?",
+};
+
+// 한 번 놓을 때 여러 개가 새로 걸려도 이 순서로 하나만 묻는다.
+export const QUESTION_ORDER: (RuleId | "request")[] = ["request", "T1", "T2", "T7", "T3", "T4", "T6", "T5"];
+
+export type Issue =
+  | { kind: "rule"; key: string; ruleId: RuleId; facility: PlacedFacility; residentId: string | null }
+  | { kind: "request"; key: string; request: NotebookRequest; residentId: string };
+
+export type RequestStatus = "met" | "pending" | "broken";
+
+// 칸 거리 = 가로 칸 수 + 세로 칸 수 (맨해튼 거리)
+export function cellDistance(a: Cell, b: Cell): number {
+  return Math.abs(a.x - b.x) + Math.abs(a.y - b.y);
+}
+
+export function cellKey(x: number, y: number): string {
+  return `${x},${y}`;
+}
+
+function inMap(x: number, y: number): boolean {
+  return x >= 0 && x < MAP_WIDTH && y >= 0 && y < MAP_HEIGHT;
+}
+
+function cellsWithin(center: Cell, radius: number): Cell[] {
+  const cells: Cell[] = [];
+  for (let dy = -radius; dy <= radius; dy++) {
+    for (let dx = -radius; dx <= radius; dx++) {
+      const x = center.x + dx;
+      const y = center.y + dy;
+      if (Math.abs(dx) + Math.abs(dy) <= radius && inMap(x, y)) cells.push({ x, y });
+    }
+  }
+  return cells;
+}
+
+export type PlaceCheck =
+  | { ok: true }
+  | { ok: false; reason: "outside" | "water" | "home" | "occupied"; message: string };
+
+// 막는 것: 물 위(R은 다리만, W는 선착장만, L은 아무것도), 주민 집 칸, 이미 시설이 있는 칸.
+// ignoreId는 옮기는 중인 시설의 id. 그 시설이 있던 칸은 빈 칸으로 본다.
+export function canPlace(
+  input: Pick<RuleInput, "grid" | "facilities" | "residents">,
+  type: FacilityId,
+  x: number,
+  y: number,
+  ignoreId?: string,
+): PlaceCheck {
+  if (!inMap(x, y)) return { ok: false, reason: "outside", message: "지도 밖이에요" };
+  const kind = input.grid[y][x];
+  if (kind === "L" || (kind === "R" && type !== "bridge") || (kind === "W" && type !== "dock")) {
+    return { ok: false, reason: "water", message: "여기는 물이에요" };
+  }
+  if (input.residents.some((r) => r.home.x === x && r.home.y === y)) {
+    return { ok: false, reason: "home", message: "여기는 주민의 집이에요" };
+  }
+  if (input.facilities.some((f) => f.x === x && f.y === y && f.id !== ignoreId)) {
+    return { ok: false, reason: "occupied", message: "이미 시설이 있어요" };
+  }
+  return { ok: true };
+}
+
+export function nearestResident(residents: ResidentHome[], at: Cell): string | null {
+  let best: ResidentHome | null = null;
+  for (const r of residents) {
+    if (!best || cellDistance(r.home, at) < cellDistance(best.home, at)) best = r;
+  }
+  return best?.id ?? null;
+}
+
+const isNatureFriendly = (t: FacilityId) => NATURE_FRIENDLY.includes(t);
+
+// 지형 규칙 T1~T7. 막지 않고, 걸린 시설마다 한 항목을 낸다.
+export function checkTerrainRules(input: RuleInput): Issue[] {
+  const { grid, landuse, facilities, residents } = input;
+  const issues: Issue[] = [];
+  const add = (ruleId: RuleId, facility: PlacedFacility) =>
+    issues.push({
+      kind: "rule",
+      key: `${ruleId}:${facility.id}`,
+      ruleId,
+      facility,
+      residentId: nearestResident(residents, facility),
+    });
+  const kindAt = (c: Cell) => grid[c.y][c.x];
+  const facilitiesWithin = (center: Cell, radius: number) =>
+    facilities.filter((f) => cellDistance(f, center) <= radius);
+
+  for (const f of facilities) {
+    // T1: 돌봄 시설이 하천과 상하좌우로 맞닿고, 1칸 안에 제방이 없다.
+    if (CARE.includes(f.type)) {
+      const touchesRiver = cellsWithin(f, 1).some((c) => cellDistance(c, f) === 1 && kindAt(c) === "R");
+      const hasLevee = facilitiesWithin(f, 1).some((o) => o.type === "levee");
+      if (touchesRiver && !hasLevee) add("T1", f);
+    }
+    // T2: 꺼리는 시설에서 2칸 안에 돌봄 시설이나 주민 집이 있다.
+    if (NUISANCE.includes(f.type)) {
+      const nearCare = facilitiesWithin(f, 2).some((o) => o.id !== f.id && CARE.includes(o.type));
+      const nearHome = residents.some((r) => cellDistance(r.home, f) <= 2);
+      if (nearCare || nearHome) add("T2", f);
+    }
+    // T7: 꺼리는 시설에서 2칸 안에 하천이나 석호가 있다.
+    if (NUISANCE.includes(f.type)) {
+      if (cellsWithin(f, 2).some((c) => kindAt(c) === "R" || kindAt(c) === "L")) add("T7", f);
+    }
+    const here = kindAt(f);
+    // T3: 갯벌·모래사장에 자연과 어울리는 시설과 선착장 말고 다른 것.
+    if ((here === "T" || here === "S") && !isNatureFriendly(f.type) && f.type !== "dock") add("T3", f);
+    // T4: 숲·산에 자연과 어울리는 시설 말고 다른 것.
+    if ((here === "F" || here === "M") && !isNatureFriendly(f.type)) add("T4", f);
+    // T5: 주거 시설에서 2칸 안에 도로나 다리가 없다.
+    if (RESIDENTIAL.includes(f.type)) {
+      if (!facilitiesWithin(f, 2).some((o) => o.type === "road" || o.type === "bridge")) add("T5", f);
+    }
+    // T6: '보전'으로 칠한 칸에 자연과 어울리는 시설 말고 다른 것.
+    if (landuse[cellKey(f.x, f.y)] === "cons" && !isNatureFriendly(f.type)) add("T6", f);
+  }
+  return issues;
+}
+
+// 부탁 한 줄의 상태. 기준점은 그 주민의 집이다.
+export function requestStatus(
+  request: NotebookRequest,
+  residents: ResidentHome[],
+  facilities: PlacedFacility[],
+): RequestStatus {
+  const resident = residents.find((r) => r.id === request.residentId);
+  if (!resident) return "pending";
+  const distances = facilities
+    .filter((f) => f.type === request.facilityId)
+    .map((f) => cellDistance(f, resident.home));
+  const nearest = distances.length ? Math.min(...distances) : null;
+  if (request.relation === "within") {
+    return nearest !== null && nearest <= request.distance ? "met" : "pending";
+  }
+  return nearest === null || nearest > request.distance ? "met" : "broken";
+}
+
+export function checkRequests(input: RuleInput): Issue[] {
+  return input.requests
+    .filter((r) => requestStatus(r, input.residents, input.facilities) === "broken")
+    .map((request) => ({
+      kind: "request" as const,
+      key: `request:${request.id}`,
+      request,
+      residentId: request.residentId,
+    }));
+}
+
+export function checkAll(input: RuleInput): Issue[] {
+  return [...checkRequests(input), ...checkTerrainRules(input)];
+}
+
+export function issueGroup(issue: Issue): RuleId | "request" {
+  return issue.kind === "rule" ? issue.ruleId : "request";
+}
+
+// 같은 규칙이나 같은 부탁에 몇 번 걸렸는지 셀 때 쓰는 이름.
+export function issueCountKey(issue: Issue): string {
+  return issue.kind === "rule" ? issue.ruleId : issue.key;
+}
+
+// 바꾸기 전에는 없고 바꾼 뒤에 새로 생긴 것.
+export function findNewIssues(before: Issue[], after: Issue[]): Issue[] {
+  const old = new Set(before.map((i) => i.key));
+  return after.filter((i) => !old.has(i.key));
+}
+
+// 새로 걸린 것 가운데 7장의 순서로 하나만 고른다. 없으면 null(아무 말도 하지 않는다).
+export function pickQuestion(newIssues: Issue[]): Issue | null {
+  for (const group of QUESTION_ORDER) {
+    const found = newIssues.find((i) => issueGroup(i) === group);
+    if (found) return found;
+  }
+  return null;
+}
+
+// 토지이용 범위를 칸으로 펼친다. 하천·석호·바다 칸에는 보전만 칠한다.
+export function expandLanduse(
+  grid: CellKind[][],
+  ranges: { kind: LanduseKind; from: [number, number]; to: [number, number] }[],
+): Landuse {
+  const landuse: Landuse = {};
+  for (const { kind, from, to } of ranges) {
+    for (let y = Math.min(from[1], to[1]); y <= Math.max(from[1], to[1]); y++) {
+      for (let x = Math.min(from[0], to[0]); x <= Math.max(from[0], to[0]); x++) {
+        if (!inMap(x, y)) continue;
+        const water = grid[y][x] === "R" || grid[y][x] === "L" || grid[y][x] === "W";
+        if (water && kind !== "cons") continue;
+        landuse[cellKey(x, y)] = kind;
+      }
+    }
+  }
+  return landuse;
+}

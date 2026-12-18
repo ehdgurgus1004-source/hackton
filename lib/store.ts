@@ -1,0 +1,147 @@
+// 저장은 이 파일에만 둔다. 지금은 브라우저(localStorage)에만 저장하고, 6단계에서 서버 저장으로 바꾼다.
+import type { FacilityId } from "@/data/facilities";
+import { DEFAULT_GROUP_TERRAIN, type TerrainId } from "@/data/terrains";
+import { exampleLanduse, exampleRequests } from "@/lib/examples";
+import type { Landuse, NotebookRequest, PlacedFacility, RuleId } from "@/lib/rules";
+import type { PendingQuestion } from "@/lib/stage3";
+
+export type StudentLogin = {
+  classCode: string;
+  groupNumber: number;
+  terrainId: TerrainId;
+};
+
+const LOGIN_KEY = "hackton.login";
+const listeners = new Set<() => void>();
+
+export const CLASS_CODE_PATTERN = /^[A-Z0-9]{6}$/;
+
+export function normalizeClassCode(input: string): string {
+  return input.trim().toUpperCase();
+}
+
+export function saveStudentLogin(classCode: string, groupNumber: number): StudentLogin {
+  const login: StudentLogin = {
+    classCode: normalizeClassCode(classCode),
+    groupNumber,
+    terrainId: DEFAULT_GROUP_TERRAIN[groupNumber],
+  };
+  window.localStorage.setItem(LOGIN_KEY, JSON.stringify(login));
+  listeners.forEach((l) => l());
+  return login;
+}
+
+export function clearStudentLogin(): void {
+  window.localStorage.removeItem(LOGIN_KEY);
+  listeners.forEach((l) => l());
+}
+
+// useSyncExternalStore에 넘기는 함수들. 같은 문자열이면 같은 값을 돌려주어 다시 그리지 않게 한다.
+let cachedRaw: string | null = null;
+let cachedLogin: StudentLogin | null = null;
+
+export function readStudentLogin(): StudentLogin | null {
+  const raw = window.localStorage.getItem(LOGIN_KEY);
+  if (raw === cachedRaw) return cachedLogin;
+  cachedRaw = raw;
+  cachedLogin = null;
+  if (raw) {
+    try {
+      const parsed = JSON.parse(raw) as StudentLogin;
+      if (CLASS_CODE_PATTERN.test(parsed.classCode) && DEFAULT_GROUP_TERRAIN[parsed.groupNumber]) {
+        cachedLogin = parsed;
+      }
+    } catch {
+      cachedLogin = null;
+    }
+  }
+  return cachedLogin;
+}
+
+export function subscribeStudentLogin(listener: () => void): () => void {
+  listeners.add(listener);
+  window.addEventListener("storage", listener);
+  return () => {
+    listeners.delete(listener);
+    window.removeEventListener("storage", listener);
+  };
+}
+
+// ── 모둠 상태(3단계) ─────────────────────────────────────────
+// 1·2단계 화면이 아직 없어서, 처음에는 11장의 예시 토지이용과 예시 수첩으로 시작한다.
+
+export type Decision = {
+  id: string;
+  ruleId: RuleId | null;
+  requestId: string | null;
+  facilityId: FacilityId;
+  x: number;
+  y: number;
+  action: "fix" | "keep";
+  reason: string;
+};
+
+export type GroupState = {
+  landuse: Landuse;
+  requests: NotebookRequest[];
+  facilities: PlacedFacility[];
+  decisions: Decision[];
+  hitCounts: Record<string, number>;
+  pending: PendingQuestion[];
+  selfCheck: Record<string, string>;
+  reflection: string;
+  submittedAt: string | null;
+  exampleNotebook: boolean;
+};
+
+export type Snapshot = { stage: number; savedAt: string; state: GroupState };
+
+const groupKey = (login: StudentLogin) => `hackton.group.${login.classCode}.${login.groupNumber}`;
+const snapshotKey = (login: StudentLogin, stage: number) => `${groupKey(login)}.snapshot.${stage}`;
+
+function initialGroupState(terrainId: TerrainId): GroupState {
+  return {
+    landuse: exampleLanduse(terrainId),
+    requests: exampleRequests(terrainId),
+    facilities: [],
+    decisions: [],
+    hitCounts: {},
+    pending: [],
+    selfCheck: {},
+    reflection: "",
+    submittedAt: null,
+    exampleNotebook: true,
+  };
+}
+
+const groupCache = new Map<string, { raw: string | null; state: GroupState }>();
+
+export function readGroupState(login: StudentLogin): GroupState {
+  const key = groupKey(login);
+  const raw = window.localStorage.getItem(key);
+  const cached = groupCache.get(key);
+  if (cached && cached.raw === raw) return cached.state;
+  let state = initialGroupState(login.terrainId);
+  if (raw) {
+    try {
+      state = { ...state, ...(JSON.parse(raw) as Partial<GroupState>) };
+    } catch {
+      // 깨진 값이면 처음 상태로 시작한다.
+    }
+  }
+  groupCache.set(key, { raw, state });
+  return state;
+}
+
+export function writeGroupState(login: StudentLogin, state: GroupState): void {
+  window.localStorage.setItem(groupKey(login), JSON.stringify(state));
+  listeners.forEach((l) => l());
+}
+
+export function saveSnapshot(login: StudentLogin, stage: number, state: GroupState): Snapshot {
+  const snapshot: Snapshot = { stage, savedAt: new Date().toISOString(), state };
+  window.localStorage.setItem(snapshotKey(login, stage), JSON.stringify(snapshot));
+  return snapshot;
+}
+
+export const subscribeGroupState = subscribeStudentLogin;

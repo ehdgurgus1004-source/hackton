@@ -1,0 +1,60 @@
+"use client";
+
+import { useState, type PointerEvent as ReactPointerEvent } from "react";
+import { FACILITIES, FACILITY_CATEGORIES, type FacilityCategory, type FacilityId } from "@/data/facilities";
+
+type Props = {
+  selected: FacilityId | null;
+  onPointerDown: (type: FacilityId, e: ReactPointerEvent) => void;
+};
+
+// 시설 고르는 판. 갈래별 탭. 끌어서 지도에 놓거나, 눌러 고른 뒤 칸을 누른다.
+export default function FacilityPalette({ selected, onPointerDown }: Props) {
+  const [category, setCategory] = useState<FacilityCategory>("주거");
+  const items = FACILITIES.filter((f) => f.category === category);
+
+  return (
+    <section aria-label="시설 판" className="flex flex-col gap-2 border-2 border-neutral-800 p-3">
+      <h2 className="font-bold">시설 판</h2>
+      <div role="tablist" aria-label="시설 갈래" className="flex flex-wrap gap-1">
+        {FACILITY_CATEGORIES.map((c) => (
+          <button
+            key={c}
+            type="button"
+            role="tab"
+            aria-selected={c === category}
+            onClick={() => setCategory(c)}
+            className={`border-2 px-2 py-1 text-sm ${
+              c === category ? "border-neutral-900 bg-neutral-900 text-white" : "border-neutral-300"
+            }`}
+          >
+            {c}
+          </button>
+        ))}
+      </div>
+      <ul className="grid grid-cols-3 gap-1.5 sm:grid-cols-4 lg:grid-cols-3">
+        {items.map((f) => (
+          <li key={f.id}>
+            <button
+              type="button"
+              onPointerDown={(e) => onPointerDown(f.id, e)}
+              aria-pressed={selected === f.id}
+              className={`flex w-full touch-none flex-col items-center gap-0.5 border-2 p-1.5 text-xs select-none ${
+                selected === f.id ? "border-green-600 bg-green-100" : "border-neutral-300 hover:border-neutral-900"
+              }`}
+            >
+              <span aria-hidden className="text-2xl leading-none">
+                {f.emoji}
+              </span>
+              {f.name}
+            </button>
+          </li>
+        ))}
+      </ul>
+      <p className="text-xs text-neutral-600">
+        끌어서 지도 칸에 놓아요. 눌러서 고른 뒤 칸을 눌러도 돼요. 놓은 시설은 끌어서 옮기고, 지도 밖으로 끌면
+        지워져요.
+      </p>
+    </section>
+  );
+}
