@@ -24,7 +24,12 @@ async function* streamViaProxy(
   const url = `${config.baseUrl}/v1beta/models/${encodeURIComponent(config.model)}:streamGenerateContent?alt=sse`;
   const res = await fetch(url, {
     method: "POST",
-    headers: { "content-type": "application/json", "x-goog-api-key": config.apiKey },
+    // 프록시마다 받는 인증 방식이 달라 두 헤더를 함께 보낸다. 키는 로그에 남기지 않는다.
+    headers: {
+      "content-type": "application/json",
+      "x-goog-api-key": config.apiKey,
+      authorization: `Bearer ${config.apiKey}`,
+    },
     body: JSON.stringify({
       systemInstruction: { parts: [{ text: options.system }] },
       contents: [{ role: "user", parts: [{ text: options.input }] }],
