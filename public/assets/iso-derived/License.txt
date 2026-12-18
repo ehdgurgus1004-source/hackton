@@ -1,0 +1,5 @@
+이 폴더의 그림은 Kenney(www.kenney.nl)의 CC0 묶음을 고쳐 만든 것이다. 출처 표시 없이 쓸 수 있다(CC0).
+- sea.png, lagoon.png : Isometric Landscape 의 landscapeTiles_066.png 물 색만 바꿈
+- mudflat.png         : Isometric Landscape 의 landscapeTiles_073.png 윗면 색을 바꾸고 물웅덩이를 그림
+- forest.png          : landscapeTiles_067.png 위에 Isometric City 의 cityDetails_010.png(나무) 4그루를 올림
+CC0: http://creativecommons.org/publicdomain/zero/1.0/

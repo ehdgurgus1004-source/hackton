@@ -1,0 +1,25 @@
+
+###############################################################################
+
+
+	Isometric Buildings
+	by Kenney Vleugels for Kenney (www.kenney.nl)
+
+			------------------------------
+
+	License (Creative Commons Zero, CC0)
+	http://creativecommons.org/publicdomain/zero/1.0/
+
+	You may use these graphics in personal and commercial projects.
+	Credit (Kenney or www.kenney.nl) would be nice but is not mandatory.
+
+			------------------------------
+
+	Donate:   http://donate.kenney.nl/
+	Request:  http://request.kenney.nl/
+
+
+###############################################################################
+---
+이 폴더의 그림은 위 묶음(Kenney "Isometric Buildings", CC0)의 조각(바닥 층, 위층, 지붕)을 겹쳐 합성한 것이다.
+출처 표시 없이 쓸 수 있다. 어떤 조각을 썼는지는 docs/asset-map.md 에 적혀 있다.
