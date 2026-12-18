@@ -341,7 +341,7 @@ export default function GroupDetail({ groupId }: { groupId: string }) {
             <TerrainEditsSection rows={sceneTerrainEdits({ terrainEdits: group.terrainEdits })} />
             <DecisionsSection decisions={records.decisions} />
             <EvaluationSection evaluation={records.evaluation} />
-            <Block title="큰 물음에 대한 생각">
+            <Block title="문제에 대한 생각">
               {records.reflection.trim() ? <p className="whitespace-pre-wrap text-sm">{records.reflection}</p> : <Empty>아직 쓰지 않았어요.</Empty>}
             </Block>
           </div>

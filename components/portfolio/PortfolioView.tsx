@@ -275,7 +275,7 @@ export default function PortfolioView({ teacherGroupId }: { teacherGroupId?: str
       </Step>
 
       <section className="pf-scene flex flex-col gap-1 border-2 border-neutral-800 p-4">
-        <Block title="큰 물음: 이 땅에는 누가 살고, 모두가 살기 좋으려면 무엇이 필요할까?">
+        <Block title="문제: 이 땅에는 누가 살고, 모두가 살기 좋으려면 무엇이 필요할까?">
           {reflection ? <p className="whitespace-pre-wrap text-sm">{reflection}</p> : <Empty>아직 쓰지 않았어요.</Empty>}
         </Block>
       </section>
