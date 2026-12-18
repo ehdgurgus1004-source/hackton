@@ -1,10 +1,11 @@
 // POST /api/group/placements: 배치 하나 단위로 더하기(add), 옮기기(move), 지우기(remove).
-// 같은 칸 충돌은 DB의 (group_id, x, y) 유일 조건이 마지막으로 막는다. 3단계가 열려 있을 때만 받는다.
+// 같은 칸 충돌은 DB의 (group_id, x, y) 유일 조건이 마지막으로 막는다. 3단계가 열렸을 때는 모두, 2단계가 열렸을 때는 가정 단계 시설의 더하기와 옮기기·지우기만 받는다.
 import { TERRAINS, type TerrainId } from "@/data/terrains";
 import { db } from "@/lib/db";
 import { jsonError, requireStudent } from "@/lib/serverAuth";
 import type { PlacedFacility, TerrainEdits } from "@/lib/rules";
-import { canWriteStage, checkPlacement } from "@/lib/sync";
+import { canWritePlacement } from "@/lib/placementAccess";
+import { checkPlacement } from "@/lib/sync";
 
 const UNIQUE_VIOLATION = "23505";
 const CONFLICT = "다른 친구가 방금 그 칸에 시설을 놓았어요.";
@@ -21,14 +22,17 @@ export async function POST(request: Request) {
     return jsonError(400, "요청을 읽지 못했어요.");
   }
   if (group.read_only) return jsonError(403, "이 모둠은 읽기만 할 수 있어요.");
-  if (!canWriteStage(group.open_stage, 3)) {
-    return jsonError(403, "선생님이 아직 열지 않은 단계예요.", { openStage: group.open_stage });
-  }
   if (!(group.terrain_id in TERRAINS)) return jsonError(500, "지형 정보가 올바르지 않아요.");
   const terrainId = group.terrain_id as TerrainId;
 
   const id = body.id;
   if (typeof id !== "string") return jsonError(400, "배치 정보가 올바르지 않아요.");
+  if (body.op !== "add" && body.op !== "move" && body.op !== "remove") {
+    return jsonError(400, "배치 정보가 올바르지 않아요.");
+  }
+  if (!canWritePlacement(group.open_stage, body.op, typeof body.type === "string" ? body.type : undefined)) {
+    return jsonError(403, "선생님이 아직 열지 않은 단계예요.", { openStage: group.open_stage });
+  }
 
   if (body.op === "remove") {
     const { error } = await db().from("placements").delete().eq("group_id", group.id).eq("id", id);

@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import "./portfolio.css";
-import { DecisionsSection, FacilitiesSection, LanduseSection, ProblemsSection, RecorderSection, RequestsSection, TerrainEditsSection, VerdictSection, Block, Empty } from "@/components/portfolio/SceneSections";
+import { DecisionsSection, EvaluationSection, FacilitiesSection, LanduseSection, ProblemsSection, RecorderSection, RequestsSection, TerrainEditsSection, VerdictSection, Block, Empty } from "@/components/portfolio/SceneSections";
 import FlatMap from "@/components/map/FlatMap";
 import { getResidents } from "@/data/residents";
 import { TERRAINS, type TerrainId } from "@/data/terrains";
@@ -119,8 +119,17 @@ export default function PortfolioView() {
       <Scene
         title="장면 2 · 가정: 주민의 부탁"
         note={s2.fromNow ? "아직 제출 전" : undefined}
-        map={<FlatMap terrainId={data.terrainId} landuse={s2.state.landuse} residents={residents} problemCells={problemCells(s2.state.problems)} />}
+        map={
+          <FlatMap
+            terrainId={data.terrainId}
+            landuse={s2.state.landuse}
+            facilities={s2.facilities}
+            residents={residents}
+            problemCells={problemCells(s2.state.problems)}
+          />
+        }
       >
+        <FacilitiesSection facilities={s2.facilities} />
         <RequestsSection rows={rows2} />
         <VerdictSection summary={verdictSummary(s2.state.interview)} />
       </Scene>
@@ -141,6 +150,7 @@ export default function PortfolioView() {
         <TerrainEditsSection rows={edits} />
         <DecisionsSection decisions={s3.state.decisions} />
         <RequestsSection rows={rows3} withEvidence />
+        <EvaluationSection evaluation={s3.state.evaluation} />
       </Scene>
 
       <section className="pf-scene flex flex-col gap-1 border-2 border-neutral-800 p-4">

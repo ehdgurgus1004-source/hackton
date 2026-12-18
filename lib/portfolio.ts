@@ -1,5 +1,5 @@
 // 포트폴리오(14장)와 /examples가 함께 쓰는 순수 함수. 서버 라우트에서 받은 모둠 자료를 화면에 보일 꼴로 바꾼다.
-import { FACILITY_BY_ID } from "@/data/facilities";
+import { FACILITY_BY_ID, HOME_STAGE_FACILITIES } from "@/data/facilities";
 import { RESIDENT_BY_ID, getResidents } from "@/data/residents";
 import type { TerrainId } from "@/data/terrains";
 import { requestStatus, type NotebookRequest, type PlacedFacility, type RequestStatus } from "@/lib/rules";
@@ -110,5 +110,7 @@ export function pickScene(
 ): { state: PortfolioState; facilities: PlacedFacility[]; fromNow: boolean } {
   const saved = scenes[stage];
   if (saved) return { state: saved, facilities: saved.facilities ?? [], fromNow: false };
-  return { state: now, facilities: stage === 3 ? nowFacilities : [], fromNow: true };
+  // 가정 단계에서 놓은 집과 공유 공간은 3단계 시설 층에 이어지므로, 제출 전에는 그 묶음만 장면 2에 보인다.
+  const nowFor = stage === 3 ? nowFacilities : stage === 2 ? nowFacilities.filter((f) => HOME_STAGE_FACILITIES.includes(f.type)) : [];
+  return { state: now, facilities: nowFor, fromNow: true };
 }

@@ -4,6 +4,7 @@ import { db } from "@/lib/db";
 import { jsonError, requireTeacher } from "@/lib/serverAuth";
 import { readKnowledge } from "@/lib/knowledge";
 import { verdictSummary } from "@/lib/portfolio";
+import { normalizeEvaluation } from "@/lib/evaluation";
 import { achievementSection, conversationRows, stateRequests } from "@/lib/teacher";
 import { groupView, readPlacements, readTeacherGroup } from "@/lib/teacherServer";
 import type { TerrainId } from "@/data/terrains";
@@ -38,6 +39,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
       reflection: typeof state.reflection === "string" ? state.reflection : "",
       recorder: state.recorder && typeof state.recorder === "object" ? state.recorder : {},
       selfCheck: state.selfCheck && typeof state.selfCheck === "object" ? state.selfCheck : {},
+      evaluation: normalizeEvaluation(state.evaluation),
       verdicts: verdictSummary(Array.isArray(state.interview) ? state.interview : undefined),
     },
     snapshots: (snapshots.data ?? []).map((s) => ({ stage: s.stage, savedAt: s.created_at, state: s.state })),

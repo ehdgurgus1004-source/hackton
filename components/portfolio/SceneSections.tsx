@@ -1,4 +1,5 @@
 import { LANDUSE_KINDS, LANDUSE_ORDER } from "@/lib/map";
+import { hasEvaluationText, normalizeEvaluation } from "@/lib/evaluation";
 import type { VerdictSummary, RequestRow } from "@/lib/portfolio";
 import { decisionRows, facilityCounts } from "@/lib/portfolio";
 import { RECORDER_NAME, type Problem, type RecorderStep, type RecorderTurn } from "@/lib/social";
@@ -165,6 +166,33 @@ export function TerrainEditsSection({ rows }: { rows: TerrainEditRow[] }) {
           </li>
         ))}
       </ul>
+    </Block>
+  );
+}
+
+export function EvaluationSection({ evaluation }: { evaluation: unknown }) {
+  const e = normalizeEvaluation(evaluation);
+  const rows: [string, string][] = [
+    ["사용자 요구", e.needs],
+    ["환경과 조건", e.conditions],
+    ["지속가능성", e.sustainability],
+  ];
+  return (
+    <Block title="세 기준 평가와 개선">
+      {!hasEvaluationText(evaluation) ? (
+        <Empty />
+      ) : (
+        <ul className="flex flex-col gap-0.5 text-sm">
+          {rows.map(([name, text]) => (
+            <li key={name}>
+              <strong>{name}</strong>: {text.trim() || "(쓰지 않았어요)"}
+            </li>
+          ))}
+          <li>
+            <strong>개선한 것</strong>: {e.improvement.trim() || "(쓰지 않았어요)"}
+          </li>
+        </ul>
+      )}
     </Block>
   );
 }

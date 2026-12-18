@@ -8,6 +8,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import FlatMap from "@/components/map/FlatMap";
 import DemoReset from "@/components/teacher/DemoReset";
 import { TERRAINS } from "@/data/terrains";
+import { hasEvaluationText } from "@/lib/evaluation";
 import type { TeacherGroupView } from "@/lib/teacherServer";
 
 type ClassInfo = { id: string; code: string };
@@ -286,6 +287,17 @@ export default function TeacherBoard() {
                           ({t.x}, {t.y}) 원래 {t.fromName} · {t.reason}
                         </li>
                       ))}
+                    </ul>
+                  </div>
+                )}
+                {hasEvaluationText(g.evaluation) && (
+                  <div className="text-sm">
+                    <p className="font-semibold">세 기준 평가와 개선</p>
+                    <ul className="list-disc pl-5">
+                      <li>사용자 요구: {g.evaluation.needs.trim() || "-"}</li>
+                      <li>환경과 조건: {g.evaluation.conditions.trim() || "-"}</li>
+                      <li>지속가능성: {g.evaluation.sustainability.trim() || "-"}</li>
+                      <li>개선한 것: {g.evaluation.improvement.trim() || "-"}</li>
                     </ul>
                   </div>
                 )}

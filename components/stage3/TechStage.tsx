@@ -8,6 +8,7 @@ import ShowCityPanel from "@/components/stage3/ShowCityPanel";
 import MapWorkspace from "@/components/map/MapWorkspace";
 import { DragGhost, PlacementBar, usePlacement } from "@/components/map/usePlacement";
 import { getResidents, RESIDENT_BY_ID } from "@/data/residents";
+import { evaluationFacts, EVALUATION_MISSING_MESSAGE, isEvaluationComplete, normalizeEvaluation } from "@/lib/evaluation";
 import { getTerrainGrid, LANDUSE_KINDS, LANDUSE_ORDER } from "@/lib/map";
 import { issueCells } from "@/lib/mapEdit";
 import type { PlacedFacility, RuleInput } from "@/lib/rules";
@@ -112,6 +113,14 @@ export default function TechStage({ login, aiResidentIds }: { login: StudentLogi
     [state, ruleGrid, residents],
   );
 
+  const facts = useMemo(
+    () =>
+      state
+        ? evaluationFacts({ grid: ruleGrid, terrainEdits: state.terrainEdits, landuse: state.landuse, facilities: state.facilities, requests: state.requests, residents })
+        : null,
+    [state, ruleGrid, residents],
+  );
+
   // 땅이 바뀐 뒤에 새로 걸린 것을 센다. 되돌리면 그 칸의 묻지 않은 T8 질문도 지운다.
   function commitTerrain(s: GroupState, nextEdits: TerrainEdits, undoneKey?: string) {
     const { question, hitCounts } = afterChange(ruleInput(s, s.facilities), ruleInput(s, s.facilities, nextEdits), s.hitCounts);
@@ -153,7 +162,7 @@ export default function TechStage({ login, aiResidentIds }: { login: StudentLogi
 
   const onCellTap = (cell: { x: number; y: number }) => (terrainTool ? handleTerrainTap(cell.x, cell.y) : placement.handleCellTap(cell));
 
-  if (!state) return <p className="p-8 text-center text-neutral-600">불러오는 중…</p>;
+  if (!state || !facts) return <p className="p-8 text-center text-neutral-600">불러오는 중…</p>;
 
   const residentsWithQuestion = new Set(state.pending.map((p) => p.residentId));
   const openQuestion = openResident ? state.pending.find((p) => p.residentId === openResident) : undefined;
@@ -196,6 +205,10 @@ export default function TechStage({ login, aiResidentIds }: { login: StudentLogi
     }
     if (state.requests.some((r) => !(state.selfCheck[r.id] ?? "").trim())) {
       setSubmitMessage("수첩의 줄마다 근거를 한 줄씩 써 주세요.");
+      return;
+    }
+    if (!isEvaluationComplete(state.evaluation)) {
+      setSubmitMessage(EVALUATION_MISSING_MESSAGE);
       return;
     }
     if (!state.reflection.trim()) {
@@ -278,9 +291,13 @@ export default function TechStage({ login, aiResidentIds }: { login: StudentLogi
         <NotebookPanel
           state={state}
           residents={residents}
+          facts={facts}
           submitMessage={submitMessage}
           onSelfCheck={(requestId, evidence) =>
             writeGroupState(login, { ...state, selfCheck: { ...state.selfCheck, [requestId]: evidence } })
+          }
+          onEvaluation={(key, text) =>
+            writeGroupState(login, { ...state, evaluation: { ...normalizeEvaluation(state.evaluation), [key]: text } })
           }
           onReflection={(reflection) => writeGroupState(login, { ...state, reflection })}
           onSubmit={handleSubmit}

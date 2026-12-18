@@ -26,6 +26,7 @@ export const STATE_KEY_STAGE: Record<string, Stage> = {
   hitCounts: 3,
   pending: 3,
   selfCheck: 3,
+  evaluation: 3,
   reflection: 3,
   submittedAt: 3,
 };

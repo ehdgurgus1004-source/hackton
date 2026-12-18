@@ -10,6 +10,7 @@ import {
   Block,
   DecisionsSection,
   Empty,
+  EvaluationSection,
   FacilitiesSection,
   LanduseSection,
   ProblemsSection,
@@ -19,6 +20,7 @@ import {
   VerdictSection,
 } from "@/components/portfolio/SceneSections";
 import { getResidents } from "@/data/residents";
+import type { Evaluation } from "@/lib/evaluation";
 import { TERRAINS } from "@/data/terrains";
 import { problemCells, requestRows, sceneTerrainEdits, VERDICT_LABEL, type PortfolioState, type VerdictSummary } from "@/lib/portfolio";
 import { RECORDER_NAME, type Problem, type RecorderStep, type RecorderTurn } from "@/lib/social";
@@ -40,6 +42,7 @@ type Detail = {
     reflection: string;
     recorder: Partial<Record<RecorderStep, RecorderTurn>>;
     selfCheck: Record<string, string>;
+    evaluation: Evaluation;
     verdicts: VerdictSummary;
   };
   snapshots: { stage: number; savedAt: string; state: PortfolioState | null }[];
@@ -324,6 +327,7 @@ export default function GroupDetail({ groupId }: { groupId: string }) {
             <FacilitiesSection facilities={group.facilities} />
             <TerrainEditsSection rows={sceneTerrainEdits({ terrainEdits: group.terrainEdits })} />
             <DecisionsSection decisions={records.decisions} />
+            <EvaluationSection evaluation={records.evaluation} />
             <Block title="큰 물음에 대한 생각">
               {records.reflection.trim() ? <p className="whitespace-pre-wrap text-sm">{records.reflection}</p> : <Empty>아직 쓰지 않았어요.</Empty>}
             </Block>

@@ -34,6 +34,12 @@ describe("단계 검사", () => {
     expect(splitStatePatch({ terrainEdits: edits }, 2).rejected).toEqual(["terrainEdits"]);
   });
 
+  it("3단계 키 evaluation은 3단계에서만 받는다", () => {
+    const evaluation = { needs: "a", conditions: "b", sustainability: "c", improvement: "d" };
+    expect(splitStatePatch({ evaluation }, 3).allowed).toEqual({ evaluation });
+    expect(splitStatePatch({ evaluation }, 2).rejected).toEqual(["evaluation"]);
+  });
+
   it("아무 단계도 안 열렸으면 전부 거부한다", () => {
     expect(Object.keys(splitStatePatch({ landuse: {} }, 0).allowed)).toEqual([]);
   });

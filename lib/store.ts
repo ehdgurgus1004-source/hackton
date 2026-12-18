@@ -3,6 +3,7 @@
 import type { FacilityId } from "@/data/facilities";
 import { DEFAULT_GROUP_TERRAIN, type TerrainId } from "@/data/terrains";
 import { exampleRequests } from "@/lib/examples";
+import { EMPTY_EVALUATION, type Evaluation } from "@/lib/evaluation";
 import type { Landuse, NotebookRequest, PlacedFacility, RuleId, TerrainEdits } from "@/lib/rules";
 import type { Problem, RecorderStep, RecorderTurn } from "@/lib/social";
 import type { PendingQuestion } from "@/lib/stage3";
@@ -122,6 +123,7 @@ export type GroupState = {
   hitCounts: Record<string, number>;
   pending: PendingQuestion[];
   selfCheck: Record<string, string>;
+  evaluation: Evaluation;
   reflection: string;
   submittedAt: string | null;
   exampleNotebook: boolean;
@@ -162,6 +164,7 @@ function initialGroupState(terrainId: TerrainId): GroupState {
     hitCounts: {},
     pending: [],
     selfCheck: {},
+    evaluation: { ...EMPTY_EVALUATION },
     reflection: "",
     submittedAt: null,
     exampleNotebook: true,

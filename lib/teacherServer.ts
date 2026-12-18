@@ -6,6 +6,7 @@ import type { Landuse, PlacedFacility, TerrainEdits } from "@/lib/rules";
 import { isFacilityId } from "@/lib/sync";
 import { groupAlerts, groupStats, type GroupStats, type TeacherAlert } from "@/lib/teacher";
 import { terrainEditRows, type TerrainEditRow } from "@/lib/terrainEdit";
+import { normalizeEvaluation, type Evaluation } from "@/lib/evaluation";
 
 export type TeacherGroupRow = {
   id: string;
@@ -30,6 +31,7 @@ export type TeacherGroupView = {
   landuse: Landuse;
   terrainEdits: TerrainEdits;
   terrainEditList: TerrainEditRow[];
+  evaluation: Evaluation;
   stats: GroupStats;
   alerts: TeacherAlert[];
   unreadComments: number;
@@ -92,6 +94,7 @@ export function groupView(g: TeacherGroupRow, placements: PlacementRow[], unread
     landuse: (state.landuse && typeof state.landuse === "object" ? state.landuse : {}) as Landuse,
     terrainEdits: (state.terrainEdits && typeof state.terrainEdits === "object" ? state.terrainEdits : {}) as TerrainEdits,
     terrainEditList: terrainEditRows(state.terrainEdits),
+    evaluation: normalizeEvaluation(state.evaluation),
     stats: groupStats(state, terrainId, getResidents(terrainId), facilities),
     alerts: groupAlerts(state, terrainId),
     unreadComments: unread,
