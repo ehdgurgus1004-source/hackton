@@ -52,6 +52,9 @@ export default function TeacherBoard() {
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const selectedRef = useRef<string | null>(null);
+  const lastRaw = useRef("");
+  const [deleting, setDeleting] = useState(false);
+  const [deleteCode, setDeleteCode] = useState("");
 
   const load = useCallback(async () => {
     try {
@@ -62,7 +65,11 @@ export default function TeacherBoard() {
         return;
       }
       if (!res.ok) return;
-      setOverview((await res.json()) as Overview);
+      // 내용이 같으면 다시 그리지 않는다(지도 4개가 3초마다 다시 그려지는 것을 막는다).
+      const raw = await res.text();
+      if (raw === lastRaw.current) return;
+      lastRaw.current = raw;
+      setOverview(JSON.parse(raw) as Overview);
     } catch {
       // 다음 폴링에서 다시 읽는다.
     }
@@ -115,6 +122,20 @@ export default function TeacherBoard() {
     if (await post("/api/teacher/survey", { scope, groupId, action })) await load();
   }
 
+  async function deleteClass(cls: ClassInfo) {
+    if (deleteCode.trim().toUpperCase() !== cls.code) {
+      setMessage("학급 코드가 달라요. 다시 확인해 주세요.");
+      return;
+    }
+    if (await post("/api/teacher/class/delete", { classId: cls.id, code: deleteCode })) {
+      selectedRef.current = null;
+      setDeleting(false);
+      setDeleteCode("");
+      setMessage(`학급 ${cls.code} 를 지웠어요.`);
+      await load();
+    }
+  }
+
   async function logout() {
     await fetch("/api/login", { method: "DELETE" });
     router.replace("/");
@@ -165,6 +186,7 @@ export default function TeacherBoard() {
                 value={current.id}
                 onChange={(e) => {
                   selectedRef.current = e.target.value;
+                  setDeleting(false);
                   void load();
                 }}
                 className="rounded-md border-2 border-neutral-400 px-3 py-1"
@@ -208,6 +230,49 @@ export default function TeacherBoard() {
               {openSteps.size > 1 && <p className="text-sm text-neutral-700">모둠마다 조사 단계가 달라요. 모둠 칸의 단추로 하나씩 넘길 수도 있어요.</p>}
             </section>
           )}
+
+          <section aria-label="학급 지우기" className="flex flex-col gap-2 border-2 border-neutral-400 p-3">
+            {!deleting ? (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => {
+                  setDeleting(true);
+                  setDeleteCode("");
+                }}
+                className="self-start rounded-md border-2 border-red-700 px-3 py-1 font-semibold text-red-800 disabled:opacity-60"
+              >
+                이 학급 지우기
+              </button>
+            ) : (
+              <div role="alertdialog" aria-label="학급 지우기 확인" className="flex flex-col gap-2">
+                <p className="font-semibold text-red-800">
+                  {current.code} 학급과 모든 모둠의 자료가 지워지고, 되돌릴 수 없어요. 지우려면 학급 코드를 다시 써 주세요.
+                </p>
+                <div className="flex flex-wrap items-center gap-2">
+                  <input
+                    value={deleteCode}
+                    onChange={(e) => setDeleteCode(e.target.value)}
+                    maxLength={6}
+                    aria-label="학급 코드 다시 쓰기"
+                    placeholder="학급 코드"
+                    className="w-32 rounded-md border-2 border-neutral-500 px-2 py-1 tracking-widest uppercase"
+                  />
+                  <button
+                    type="button"
+                    disabled={busy || deleteCode.trim().toUpperCase() !== current.code}
+                    onClick={() => void deleteClass(current)}
+                    className="rounded-md bg-red-700 px-3 py-1 font-bold text-white disabled:opacity-50"
+                  >
+                    지우기
+                  </button>
+                  <button type="button" onClick={() => setDeleting(false)} className="rounded-md border-2 border-neutral-500 px-3 py-1">
+                    그만두기
+                  </button>
+                </div>
+              </div>
+            )}
+          </section>
 
           <section aria-label="알림" className="border-2 border-red-700 p-3">
             <h2 className="font-bold text-red-800">알림 {alerts.length > 0 ? `${alerts.length}개` : ""}</h2>

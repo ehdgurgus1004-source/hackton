@@ -195,6 +195,8 @@ type Entry = {
   dirty: Set<string>;
   version: number;
   inflight: number;
+  // 보낸 일이 하나 끝날 때마다 1씩 늘린다. 폴링이 읽는 사이에 끝났다면 그 결과는 낡았을 수 있다.
+  settled: number;
   queue: Promise<void>;
   flushTimer: ReturnType<typeof setTimeout> | null;
 };
@@ -215,6 +217,7 @@ function entryOf(login: StudentLogin): Entry {
       dirty: new Set(),
       version: 0,
       inflight: 0,
+      settled: 0,
       queue: Promise.resolve(),
       flushTimer: null,
     };
@@ -317,6 +320,7 @@ function enqueue(e: Entry, job: () => Promise<void>) {
   e.inflight++;
   e.queue = e.queue.then(job).finally(() => {
     e.inflight--;
+    e.settled++;
   });
 }
 
@@ -374,6 +378,7 @@ type GroupResponse = {
 
 async function pollOnce(e: Entry): Promise<void> {
   const version = e.version;
+  const settled = e.settled;
   const r = await api("/api/group", "GET");
   if (!r.ok) {
     if (r.status === 401) setNotice("다시 들어가 주세요. 로그인이 끝났어요.", true);
@@ -395,7 +400,7 @@ async function pollOnce(e: Entry): Promise<void> {
     notify();
   }
   // 읽는 사이에 내가 고쳤거나 보내는 중이면 이번 결과는 버린다. 다음 폴링에서 맞춘다.
-  if (version !== e.version || e.inflight > 0) return;
+  if (version !== e.version || e.inflight > 0 || settled !== e.settled) return;
   const merged: GroupState = { ...initialGroupState(e.login.terrainId), ...data.state, facilities: data.facilities };
   for (const k of e.dirty) (merged as Record<string, unknown>)[k] = e.state[k as keyof GroupState];
   const changed = JSON.stringify(merged) !== JSON.stringify(e.state);

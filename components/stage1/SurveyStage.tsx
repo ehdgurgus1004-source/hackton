@@ -1,17 +1,22 @@
 "use client";
 
 // 사회 1차시 주민 조사 학생 화면(DESIGN.md 14장 1-0, survey_step 1~4).
-// 다음 주민으로 넘기는 단추는 없다. 교사가 넘기면 3초 안에 화면이 바뀐다.
-import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+// 3D 마을에 주민이 서 있고, 교사가 넘기면 다음 주민이 말을 걸어온다. 학생이 단계를 넘기는 단추는 없다.
+// AI는 쓰지 않는다. 주민의 말은 고정 대사이고, 학생은 불편 스티커를 지도 칸에 붙인다. 옳고 그름은 따지지 않는다.
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import FlatMap from "@/components/map/FlatMap";
+import type { Villager3D } from "@/components/map/Map3D";
+import { Map3D, Map3DErrorBoundary, useWebGL } from "@/components/map/map3dLoader";
+import ResidentPortrait from "@/components/ResidentPortrait";
 import styles from "@/components/stage1/survey.module.css";
 import type { CentralProblemValue } from "@/components/stage1/SurveyOverview";
-import { getSurveyResidents, SURVEY_EXPRESSIONS, SURVEY_LIMITS, SURVEY_MEMO_CHOICES } from "@/data/survey";
+import { getSurveyResidents, SURVEY_EXPRESSIONS, SURVEY_LIMITS, type SurveyResident } from "@/data/survey";
 import { getTerrainGrid } from "@/lib/map";
 import type { StudentLogin } from "@/lib/store";
-import type { SurveyMark } from "@/lib/survey";
+import { applyPending, stickerOf, SURVEY_STICKERS, villagerSpot, type PendingMark, type SurveyMark, type SurveyMarkOp } from "@/lib/survey";
 
 const POLL_MS = 3000;
+const TYPE_MS = 28;
 
 export type SurveyData = {
   step: number | null;
@@ -19,26 +24,44 @@ export type SurveyData = {
   centralProblem: CentralProblemValue | null;
 };
 
+type SendResult = { ok: true } | { ok: false; error: string };
+
 export type SurveyApi = SurveyData & {
-  postMark: (body: Record<string, unknown>) => Promise<{ ok: true } | { ok: false; error: string }>;
-  saveCentralProblem: (value: CentralProblemValue) => Promise<{ ok: true } | { ok: false; error: string }>;
+  postMark: (body: Record<string, unknown>) => Promise<SendResult>;
+  saveCentralProblem: (value: CentralProblemValue) => Promise<SendResult>;
 };
 
+type PendingEntry = PendingMark & { key: number; doneSeq: number | null };
+
 // 모둠의 주민 조사 단계와 점을 3초마다 읽는다. 단계는 서버(교사)가 정한다.
+// 붙이기와 떼기는 먼저 화면에 보이고(낙관적 갱신), 서버가 거절하면 되돌린다.
+// 서버가 확인하기 전에 시작한 폴링 결과는 방금 한 일을 덮어쓰지 못한다.
 export function useSurveyData(enabled: boolean): SurveyApi {
   const [data, setData] = useState<SurveyData>({ step: null, marks: [], centralProblem: null });
+  const [pending, setPending] = useState<PendingEntry[]>([]);
+  const startSeq = useRef(0);
+  const appliedSeq = useRef(0);
+  const entryKey = useRef(0);
+  const queue = useRef<Promise<unknown>>(Promise.resolve());
 
   const refresh = useCallback(async () => {
+    const mySeq = ++startSeq.current;
     try {
       const res = await fetch("/api/group", { cache: "no-store" });
-      if (!res.ok) return;
+      if (!res.ok || mySeq < appliedSeq.current) return;
       const body = (await res.json()) as { surveyStep?: number; surveyMarks?: SurveyMark[]; state?: { centralProblem?: CentralProblemValue } };
+      if (mySeq < appliedSeq.current) return;
+      appliedSeq.current = mySeq;
       const next: SurveyData = {
         step: typeof body.surveyStep === "number" ? body.surveyStep : 0,
         marks: Array.isArray(body.surveyMarks) ? body.surveyMarks : [],
         centralProblem: body.state?.centralProblem ?? null,
       };
       setData((cur) => (JSON.stringify(cur) === JSON.stringify(next) ? cur : next));
+      setPending((p) => {
+        const keep = p.filter((e) => e.doneSeq === null || mySeq <= e.doneSeq);
+        return keep.length === p.length ? p : keep;
+      });
     } catch {
       // 다음 폴링에서 다시 읽는다.
     }
@@ -60,30 +83,78 @@ export function useSurveyData(enabled: boolean): SurveyApi {
   }, [enabled, refresh]);
 
   const send = useCallback(
-    async (path: string, method: string, body: unknown) => {
+    async (path: string, method: string, body: unknown): Promise<SendResult> => {
       try {
         const res = await fetch(path, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
         if (!res.ok) {
           const err = (await res.json().catch(() => null)) as { error?: string } | null;
-          await refresh();
-          return { ok: false as const, error: err?.error ?? "저장하지 못했어요. 다시 해 보세요." };
+          void refresh();
+          return { ok: false, error: err?.error ?? "저장하지 못했어요. 다시 해 보세요." };
         }
-        await refresh();
-        return { ok: true as const };
+        void refresh();
+        return { ok: true };
       } catch {
-        return { ok: false as const, error: "서버에 닿지 못했어요." };
+        return { ok: false, error: "서버에 닿지 못했어요." };
       }
     },
     [refresh],
   );
 
-  const postMark = useCallback((body: Record<string, unknown>) => send("/api/group/survey-marks", "POST", body), [send]);
+  const postMark = useCallback(
+    (body: Record<string, unknown>): Promise<SendResult> => {
+      const key = ++entryKey.current;
+      const entry: PendingEntry = {
+        key,
+        op: body.op as SurveyMarkOp,
+        mark: {
+          id: String(body.id),
+          residentNo: Number(body.residentNo),
+          seat: Number(body.seat),
+          x: Number(body.x),
+          y: Number(body.y),
+          memo: typeof body.memo === "string" ? body.memo : "",
+        },
+        doneSeq: null,
+      };
+      setPending((p) => [...p, entry]);
+      // 같은 점에 대한 요청이 뒤바뀌지 않게 차례로 보낸다. 화면은 기다리지 않는다.
+      const run = async (): Promise<SendResult> => {
+        try {
+          const res = await fetch("/api/group/survey-marks", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(body),
+          });
+          if (!res.ok) {
+            const err = (await res.json().catch(() => null)) as { error?: string } | null;
+            setPending((p) => p.filter((e) => e.key !== key));
+            void refresh();
+            return { ok: false, error: err?.error ?? "저장하지 못했어요. 다시 해 보세요." };
+          }
+          const seq = startSeq.current;
+          setPending((p) => p.map((e) => (e.key === key ? { ...e, doneSeq: seq } : e)));
+          void refresh();
+          return { ok: true };
+        } catch {
+          setPending((p) => p.filter((e) => e.key !== key));
+          return { ok: false, error: "서버에 닿지 못했어요." };
+        }
+      };
+      const result = queue.current.then(run);
+      queue.current = result.catch(() => undefined);
+      return result;
+    },
+    [refresh],
+  );
+
   const saveCentralProblem = useCallback(
     (value: CentralProblemValue) => send("/api/group/state", "PUT", { patch: { centralProblem: value } }),
     [send],
   );
 
-  return { ...data, postMark, saveCentralProblem };
+  const marks = useMemo(() => applyPending(data.marks, pending), [data.marks, pending]);
+
+  return { ...data, marks, postMark, saveCentralProblem };
 }
 
 // 내 자리(1~4번)는 이 기기에만 저장한다. 이름은 받지 않는다.
@@ -139,77 +210,149 @@ export default function SurveyStage({ login, step, marks, postMark }: { login: S
   return <SurveyScene key={step} login={login} step={step} seat={seat} marks={marks} postMark={postMark} />;
 }
 
+type Tool = string | null; // 스티커 글자, "erase"(떼기), 또는 고르지 않음
+
 function SurveyScene({ login, step, seat, marks, postMark }: { login: StudentLogin; step: number; seat: number; marks: SurveyMark[]; postMark: SurveyApi["postMark"] }) {
-  const resident = useMemo(() => getSurveyResidents(login.terrainId).find((r) => r.seat === step), [login.terrainId, step]);
+  const residents = useMemo(() => getSurveyResidents(login.terrainId), [login.terrainId]);
+  const resident = residents.find((r) => r.seat === step);
   const grid = useMemo(() => getTerrainGrid(login.terrainId), [login.terrainId]);
-  const [lineIndex, setLineIndex] = useState(0);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [moving, setMoving] = useState(false);
+  const canUse3D = useWebGL();
+  const [broken, setBroken] = useState(false);
+  const [mapKey, setMapKey] = useState(0);
+  const [talk, setTalk] = useState<"alert" | "open" | "closed">("alert");
+  const [talkRun, setTalkRun] = useState(0);
+  const [heard, setHeard] = useState(0);
+  const [tool, setTool] = useState<Tool>(null);
   const [notice, setNotice] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [draft, setDraft] = useState<{ id: string; text: string } | null>(null);
+
+  const villagers = useMemo<Villager3D[]>(
+    () =>
+      residents
+        .filter((r) => r.seat <= step)
+        .map((r) => ({ id: r.residentId, seat: r.seat, name: r.name, active: r.seat === step, ...villagerSpot(login.terrainId, r.seat) })),
+    [residents, step, login.terrainId],
+  );
 
   if (!resident) return <p className="p-8 text-center">주민 자료를 찾지 못했어요.</p>;
 
   const mine = seat === step;
   const current = marks.filter((m) => m.residentNo === step);
-  const selected = current.find((m) => m.id === selectedId) ?? null;
-  const memoText = selected ? (draft?.id === selected.id ? draft.text : selected.memo) : "";
-  const lines = resident.lines;
-  const shownLines = lines.slice(0, lineIndex + 1);
-  const finished = lineIndex >= lines.length - 1;
-  const portraitFailed = !resident.portrait;
+  const spot = villagers.find((v) => v.active);
+  const stickers3D = current.map((m) => {
+    const s = stickerOf(m.memo);
+    return { id: m.id, x: m.x, y: m.y, emoji: s.emoji, text: s.short };
+  });
+  const use3D = canUse3D && !broken;
 
-  async function run(body: Record<string, unknown>) {
-    setBusy(true);
-    const r = await postMark({ residentNo: step, seat, ...body });
-    setBusy(false);
-    setNotice(r.ok ? "" : r.error);
-    return r.ok;
+  function say(text: string) {
+    setNotice(text);
   }
 
-  async function handleCell(x: number, y: number) {
-    if (!mine || busy) return;
+  function post(body: Record<string, unknown>) {
+    void postMark({ residentNo: step, seat, ...body }).then((r) => {
+      if (!r.ok) say(r.error);
+    });
+  }
+
+  function openTalk() {
+    setTalkRun((n) => n + 1);
+    setTalk("open");
+  }
+
+  function handleCell(x: number, y: number) {
+    const onVillager = spot?.x === x && spot?.y === y;
+    if (onVillager && (talk === "alert" || tool === null)) {
+      openTalk();
+      return;
+    }
+    if (!mine) return;
+    if (tool === null) return say("아래에서 스티커를 먼저 골라요.");
     const kind = grid[y][x];
     const here = current.find((m) => m.x === x && m.y === y);
-    if (moving && selected) {
-      if (kind === "W" || kind === "L") return setNotice("물 위에는 점을 찍을 수 없어요.");
-      if (await run({ op: "update", id: selected.id, x, y, memo: selected.memo })) setMoving(false);
-      return;
+    if (tool === "erase") {
+      if (!here) return say("뗄 스티커를 누르세요.");
+      say("");
+      return post({ op: "remove", id: here.id, x: here.x, y: here.y, memo: here.memo });
     }
+    if (kind === "W" || kind === "L") return say("물 위에는 스티커를 붙일 수 없어요.");
     if (here) {
-      setSelectedId(here.id);
-      setNotice("");
-      return;
+      say("");
+      if (here.memo === tool) return post({ op: "remove", id: here.id, x: here.x, y: here.y, memo: here.memo });
+      return post({ op: "update", id: here.id, x, y, memo: tool });
     }
-    if (kind === "W" || kind === "L") return setNotice("물 위에는 점을 찍을 수 없어요.");
-    if (current.length >= SURVEY_LIMITS.marksPerResident) return setNotice(`점은 ${SURVEY_LIMITS.marksPerResident}개까지 찍을 수 있어요.`);
-    const id = newMarkId();
-    if (await run({ op: "add", id, x, y, memo: "" })) setSelectedId(id);
+    if (current.length >= SURVEY_LIMITS.marksPerResident) return say(`스티커는 ${SURVEY_LIMITS.marksPerResident}개까지 붙일 수 있어요. 떼기로 하나를 떼어 보세요.`);
+    say("");
+    post({ op: "add", id: newMarkId(), x, y, memo: tool });
   }
 
-  async function saveMemo(text: string) {
-    if (!selected) return;
-    const memo = text.slice(0, SURVEY_LIMITS.memoMax);
-    if (memo === selected.memo) return;
-    await run({ op: "update", id: selected.id, x: selected.x, y: selected.y, memo });
-  }
+  const talkNode =
+    talk === "open" ? (
+      <DialogBox
+        key={talkRun}
+        resident={resident}
+        className={use3D ? styles.talkAbs : ""}
+        onProgress={(i) => setHeard((h) => Math.max(h, i + 1))}
+        onClose={() => setTalk("closed")}
+      />
+    ) : null;
 
-  async function removeSelected() {
-    if (!selected) return;
-    if (await run({ op: "remove", id: selected.id, x: selected.x, y: selected.y, memo: selected.memo })) {
-      setSelectedId(null);
-      setMoving(false);
-    }
-  }
+  const alertNode =
+    talk === "alert" ? (
+      <button type="button" className={styles.alertBanner} onClick={openTalk}>
+        ❗ {resident.name}님이 말을 걸어왔다! <span className="block text-base font-bold">눌러서 이야기를 들어요</span>
+      </button>
+    ) : null;
 
-  const expr = SURVEY_EXPRESSIONS[lines[lineIndex].expr];
+  const placed = (
+    <>
+      {use3D ? (
+        <div className={`${styles.stage} ${styles.stage3d}`}>
+          <Map3DErrorBoundary
+            key={mapKey}
+            onError={() => {
+              setBroken(true);
+              setMapKey((k) => k + 1);
+            }}
+          >
+            <Map3D
+              terrainId={login.terrainId}
+              facilities={[]}
+              landuse={{}}
+              residents={[]}
+              problemCells={[]}
+              villagers={villagers}
+              stickers={stickers3D}
+              onCellTap={(cell) => handleCell(cell.x, cell.y)}
+              onFatal={() => setBroken(true)}
+            />
+          </Map3DErrorBoundary>
+          {alertNode}
+          {talkNode}
+        </div>
+      ) : (
+        <div className="flex flex-col gap-2">
+          <div className={`${styles.stage} relative`}>
+            {alertNode}
+            <FlatMap terrainId={login.terrainId} surveyLayer={{ dots: current }} onCellClick={(x, y) => handleCell(x, y)} />
+          </div>
+          {talkNode}
+          {stickers3D.length > 0 && (
+            <p className="text-sm">
+              붙인 스티커: {stickers3D.map((s) => `${s.emoji} ${s.text}`).join(" · ")}
+            </p>
+          )}
+        </div>
+      )}
+    </>
+  );
+
+  const lines = resident.lines.slice(0, heard);
 
   return (
-    <div className="flex flex-col gap-4 pb-16">
+    <div className="flex flex-col gap-3 pb-16">
       <div className="flex flex-wrap items-center justify-between gap-2 border-2 border-neutral-900 bg-white px-3 py-2">
         <p className="font-bold">
-          주민 조사 {step}/4 · 지금은 {step}번 주민을 만나는 시간이에요
+          주민 조사 {step}/4 · 지금은 {step}번 주민 {resident.name}님이 말을 걸어오는 시간이에요
         </p>
         <p className="flex items-center gap-2 text-sm">
           내 자리: <b>{seat}번</b>
@@ -219,118 +362,125 @@ function SurveyScene({ login, step, seat, marks, postMark }: { login: StudentLog
         </p>
       </div>
 
-      <div className="grid gap-4 lg:grid-cols-[22rem_minmax(0,1fr)]">
-        <section className="flex flex-col gap-3 border-2 border-neutral-900 bg-white p-3" aria-label={`${step}번 주민`}>
-          <div className="flex items-center gap-3">
-            <div className={styles.portrait} aria-hidden>
-              {portraitFailed ? "🧑" : <PortraitImage src={resident.portrait} />}
-            </div>
-            <div>
-              <h2 className="text-lg font-bold">
-                {step}번 주민 · {resident.name}
-              </h2>
-              <p className="text-sm">{resident.intro}</p>
-              <p className="mt-1 inline-block rounded bg-neutral-200 px-1.5 text-xs font-bold">가상 인물</p>
-            </div>
-          </div>
+      {placed}
 
-          <button
-            type="button"
-            className={styles.dialog}
-            disabled={finished}
-            onClick={() => setLineIndex((i) => Math.min(i + 1, lines.length - 1))}
-            aria-label={finished ? "이야기를 모두 읽었어요" : "눌러서 다음 말 듣기"}
-          >
-            <span className="inline-flex items-center gap-1.5 self-start rounded bg-neutral-100 px-2 py-0.5 text-sm font-bold">
-              <span aria-hidden>{expr.emoji}</span>
-              {expr.label}
-            </span>
-            {shownLines.map((l, i) => (
-              <span key={i} className={`${styles.line} ${i === lineIndex ? styles.lineNow : ""}`}>
-                {l.text}
-              </span>
-            ))}
-            <span className="text-sm text-neutral-600">
-              {finished ? "이야기를 모두 들었어요." : `눌러서 다음 말 듣기 (${lineIndex + 1}/${lines.length})`}
-            </span>
-          </button>
-        </section>
+      <p role="status" aria-live="polite" className="min-h-6 text-center font-bold text-red-700">
+        {notice}
+      </p>
 
-        <div className="flex flex-col gap-3">
-          <FlatMap
-            terrainId={login.terrainId}
-            surveyLayer={{ dots: current }}
-            selectedCell={selected ? { x: selected.x, y: selected.y } : null}
-            onCellClick={mine ? (x, y) => void handleCell(x, y) : undefined}
-          />
-          <p role="status" aria-live="polite" className="min-h-6 text-center font-bold text-red-700">
-            {notice}
+      {mine ? (
+        <section className="flex flex-col gap-2 border-2 border-neutral-900 bg-white p-3" aria-label="불편 스티커">
+          <h3 className="font-bold">
+            불편 스티커 ({current.length}/{SURVEY_LIMITS.marksPerResident})
+          </h3>
+          <p className="text-sm text-neutral-700">
+            {resident.name}님의 말에서 불편한 일을 찾아 보세요. 스티커를 고르고, 지도에서 그 일이 있을 것 같은 칸을 누르면 붙어요. 같은 칸을 다시 누르면 떨어져요.
           </p>
+          <div className={styles.stickerGrid} role="group" aria-label="스티커 고르기">
+            {SURVEY_STICKERS.map((s) => (
+              <button key={s.label} type="button" aria-pressed={tool === s.label} className={styles.sticker} onClick={() => setTool(tool === s.label ? null : s.label)}>
+                <span className={styles.stickerIcon} aria-hidden>
+                  {s.emoji}
+                </span>
+                {s.short}
+              </button>
+            ))}
+            <button type="button" aria-pressed={tool === "erase"} className={styles.sticker} onClick={() => setTool(tool === "erase" ? null : "erase")}>
+              <span className={styles.stickerIcon} aria-hidden>
+                🧽
+              </span>
+              떼기
+            </button>
+          </div>
+        </section>
+      ) : (
+        <p className="border-2 border-dashed border-neutral-400 p-3 text-center">
+          지금은 {step}번 자리의 친구가 스티커를 붙여요. 지도에 스티커가 붙는 것을 함께 봐요. (스티커 {current.length}개)
+        </p>
+      )}
 
-          {mine ? (
-            <section className="flex flex-col gap-2 border-2 border-neutral-900 bg-white p-3">
-              <h3 className="font-bold">
-                {resident.name}님이 불편해 보이는 곳에 점을 찍어요 ({current.length}/{SURVEY_LIMITS.marksPerResident})
-              </h3>
-              {moving ? (
-                <p className="text-sm font-bold">옮길 칸을 누르세요.</p>
-              ) : !selected ? (
-                <p className="text-sm text-neutral-700">지도의 칸을 누르면 점이 찍혀요. 찍은 점을 다시 누르면 메모를 쓰거나 옮기고 지울 수 있어요.</p>
-              ) : (
-                <div className="flex flex-col gap-2">
-                  <p className="text-sm">
-                    고른 점: ({selected.x}, {selected.y}) · 메모는 비워도 돼요.
-                  </p>
-                  <div className="flex flex-wrap gap-1.5" role="group" aria-label="메모 고르기">
-                    {SURVEY_MEMO_CHOICES.map((c) => (
-                      <button key={c} type="button" aria-pressed={selected.memo === c} className={styles.chip} disabled={busy} onClick={() => void saveMemo(c)}>
-                        {c}
-                      </button>
-                    ))}
-                  </div>
-                  <label className="flex flex-col gap-1">
-                    <span className="text-sm font-bold">내가 쓰기 ({memoText.length}/{SURVEY_LIMITS.memoMax}자)</span>
-                    <input
-                      value={memoText}
-                      maxLength={SURVEY_LIMITS.memoMax}
-                      onChange={(e) => setDraft({ id: selected.id, text: e.target.value })}
-                      onBlur={() => void saveMemo(memoText)}
-                      onKeyDown={(e) => e.key === "Enter" && void saveMemo(memoText)}
-                      className="border-2 border-neutral-500 p-2"
-                    />
-                  </label>
-                  <p className="text-sm font-bold text-red-800">이름이나 연락처는 쓰지 마세요.</p>
-                  <div className="flex gap-2">
-                    <button type="button" disabled={busy} onClick={() => setMoving(true)} className="border-2 border-neutral-900 px-3 py-1 font-bold">
-                      점 옮기기
-                    </button>
-                    <button type="button" disabled={busy} onClick={() => void removeSelected()} className="border-2 border-neutral-900 px-3 py-1 font-bold">
-                      점 지우기
-                    </button>
-                  </div>
-                </div>
-              )}
-              {moving && (
-                <button type="button" onClick={() => setMoving(false)} className="self-start text-sm underline">
-                  옮기기 그만두기
-                </button>
-              )}
-            </section>
-          ) : (
-            <p className="border-2 border-dashed border-neutral-400 p-3 text-center">
-              지금은 {step}번 자리의 친구가 점을 찍어요. 지도에서 점이 찍히는 것을 함께 봐요. (점 {current.length}개)
-            </p>
+      <section className="flex flex-col gap-2 border-2 border-neutral-400 bg-white p-3" aria-label="주민이 한 말">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="font-bold">{resident.name}님이 한 말</h3>
+          {talk !== "open" && (
+            <button type="button" onClick={openTalk} className="border-2 border-neutral-900 px-3 py-1 font-bold">
+              {talk === "alert" ? "이야기 듣기" : "다시 듣기"}
+            </button>
           )}
         </div>
-      </div>
+        {lines.length === 0 ? (
+          <p className="text-sm text-neutral-600">이야기를 들으면 여기에 남아요.</p>
+        ) : (
+          <ol className="flex flex-col gap-1 text-sm">
+            {lines.map((l, i) => (
+              <li key={i} className={styles.line}>
+                <span aria-hidden>{SURVEY_EXPRESSIONS[l.expr].emoji} </span>
+                {l.text}
+              </li>
+            ))}
+          </ol>
+        )}
+      </section>
     </div>
   );
 }
 
-// 초상 파일이 없으면 회색 사람 모양으로 바꾼다.
-function PortraitImage({ src }: { src: string }) {
-  const [failed, setFailed] = useState(false);
-  if (failed) return <span>🧑</span>;
-  // eslint-disable-next-line @next/next/no-img-element
-  return <img src={src} alt="" onError={() => setFailed(true)} />;
+// 화면 아래의 큰 말상자와 큰 초상. 글자가 차례로 나오고, 누르면 바로 다 보인다. 다 보인 뒤에 누르면 다음 줄로 넘어간다.
+function DialogBox({
+  resident,
+  className = "",
+  onProgress,
+  onClose,
+}: {
+  resident: SurveyResident;
+  className?: string;
+  onProgress: (lineIndex: number) => void;
+  onClose: () => void;
+}) {
+  const [idx, setIdx] = useState(0);
+  const [chars, setChars] = useState(0);
+  const lines = resident.lines;
+  const line = lines[idx];
+  const done = chars >= line.text.length;
+  const last = idx >= lines.length - 1;
+  const expr = SURVEY_EXPRESSIONS[line.expr];
+
+  useEffect(() => {
+    onProgress(idx);
+  }, [idx, onProgress]);
+
+  useEffect(() => {
+    if (done) return;
+    const timer = window.setInterval(() => setChars((c) => c + 1), TYPE_MS);
+    return () => window.clearInterval(timer);
+  }, [done, idx]);
+
+  function advance() {
+    if (!done) return setChars(line.text.length);
+    if (last) return onClose();
+    setIdx(idx + 1);
+    setChars(0);
+  }
+
+  return (
+    <div className={`${styles.talk} ${className}`}>
+      <div className={styles.talkHead}>
+        <ResidentPortrait residentId={resident.residentId} portrait={resident.portrait} name={resident.name} className={styles.bigPortrait} />
+        <div className={styles.badges}>
+          <span className={styles.badge}>
+            <span aria-hidden>{expr.emoji}</span>
+            {expr.label}
+          </span>
+          <span className={`${styles.badge} ${styles.badgeSoft}`}>가상 인물</span>
+        </div>
+      </div>
+      <button type="button" className={styles.talkBox} onClick={advance} aria-label={`${resident.name}: ${line.text}`}>
+        <span className={styles.nameTag}>{resident.name}</span>
+        <span aria-hidden>{line.text.slice(0, chars)}</span>
+        <span className={styles.nextHint} aria-hidden>
+          {done ? (last ? "▶ 닫기" : "▶ 다음") : "눌러서 한 번에 보기"} ({idx + 1}/{lines.length})
+        </span>
+      </button>
+    </div>
+  );
 }

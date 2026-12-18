@@ -2,6 +2,7 @@
 
 import { useCallback, useMemo, useState, useSyncExternalStore } from "react";
 import InterviewDialog from "@/components/stage2/InterviewDialog";
+import ResidentPortrait from "@/components/ResidentPortrait";
 import RequestModal from "@/components/stage2/RequestModal";
 import { VERDICT_LABEL } from "@/components/stage2/ResidentAnswer";
 import MapWorkspace from "@/components/map/MapWorkspace";
@@ -261,7 +262,12 @@ export default function InterviewStage({ login, interviewResidents }: Props) {
                         onClick={() => handleResidentClick(r.id)}
                         className="flex w-full items-center gap-2 border border-neutral-400 px-2 py-1.5 text-left hover:border-neutral-900"
                       >
-                        <span aria-hidden>🧑</span>
+                        <ResidentPortrait
+                          residentId={r.id}
+                          portrait={interviewResidents.find((p) => p.id === r.id)?.portrait ?? undefined}
+                          name={r.name}
+                          className="h-10 w-10 shrink-0 border border-neutral-900 text-xs"
+                        />
                         <span className="flex-1">
                           <strong>{r.name}</strong>
                           <span className="block text-xs text-neutral-600">

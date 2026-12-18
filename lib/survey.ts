@@ -3,7 +3,8 @@ import type { ProblemType } from "@/data/seeds";
 import type { TerrainId } from "@/data/terrains";
 import { MAP_HEIGHT, MAP_WIDTH, getTerrainGrid } from "@/lib/map";
 import { PROBLEM_TYPES } from "@/lib/social";
-import { SURVEY_LIMITS } from "@/data/survey";
+import { getResidents, RESIDENT_BY_ID } from "@/data/residents";
+import { getSurveyResidents, SURVEY_LIMITS, SURVEY_MEMO_CHOICES } from "@/data/survey";
 
 export type SurveyMark = { id: string; residentNo: number; seat: number; x: number; y: number; memo: string };
 
@@ -81,6 +82,72 @@ export function canMarkSurvey(input: MarkInput): MarkCheck {
     return { ok: false, reason: "limit", message: `한 주민에게 점은 ${SURVEY_LIMITS.marksPerResident}개까지 찍을 수 있어요.` };
   }
   return { ok: true };
+}
+
+// ---------- 불편 스티커 ----------
+
+// 스티커는 메모 고르기 값(data/prepared/survey.json의 memoChoices)과 같은 글자로 저장한다. 저장 형식은 그대로다.
+export type Sticker = { label: string; emoji: string; short: string };
+
+const STICKER_LOOKS: Record<string, { emoji: string; short: string }> = {
+  "걷기 힘들다": { emoji: "🦽", short: "걷기 힘들어요" },
+  "위험하다": { emoji: "⚠️", short: "위험해요" },
+  "너무 멀다": { emoji: "📏", short: "너무 멀어요" },
+  "오래 기다린다": { emoji: "⏳", short: "오래 기다려요" },
+  "물이 넘치거나 젖는다": { emoji: "🌊", short: "물이 넘쳐요" },
+  "시끄럽거나 지저분하다": { emoji: "📢", short: "시끄러워요" },
+  "모일 곳이 없다": { emoji: "🪑", short: "모일 곳이 없어요" },
+};
+
+export const SURVEY_STICKERS: Sticker[] = SURVEY_MEMO_CHOICES.map((label) => ({
+  label,
+  emoji: STICKER_LOOKS[label]?.emoji ?? "📌",
+  short: STICKER_LOOKS[label]?.short ?? label,
+}));
+
+// 스티커 없이 직접 쓴 메모도 있을 수 있어서, 모르는 글자는 기본 핀으로 보여 준다.
+export function stickerOf(memo: string): Sticker {
+  return SURVEY_STICKERS.find((s) => s.label === memo) ?? { label: memo, emoji: "📌", short: memo || "표시" };
+}
+
+// ---------- 낙관적 갱신 ----------
+
+export type PendingMark = { op: SurveyMarkOp; mark: SurveyMark };
+
+// 서버에서 읽은 점 위에 아직 확인되지 않은 붙이기, 바꾸기, 떼기를 덧씌운다. 폴링이 방금 한 일을 지우지 않게 한다.
+export function applyPending(server: SurveyMark[], pending: PendingMark[]): SurveyMark[] {
+  let out = server;
+  for (const { op, mark } of pending) {
+    if (op === "remove") out = out.filter((m) => m.id !== mark.id);
+    else if (out.some((m) => m.id === mark.id)) out = out.map((m) => (m.id === mark.id ? mark : m));
+    else out = [...out, mark];
+  }
+  return out;
+}
+
+// ---------- 3D 마을 주민의 자리 ----------
+
+// 1~3번 주민은 사는 집 칸에, 4번 주민은 지도 가운데에서 가장 가까운 풀밭 칸에 선다. 물, 산, 숲 칸은 피한다.
+export function villagerSpot(terrainId: TerrainId, seat: number): { x: number; y: number } {
+  const resident = getSurveyResidents(terrainId).find((r) => r.seat === seat);
+  const home = resident ? RESIDENT_BY_ID[resident.residentId]?.home : undefined;
+  if (home) return { x: home.x, y: home.y };
+  const grid = getTerrainGrid(terrainId);
+  const taken = new Set(getResidents(terrainId).map((r) => cellKey(r.home.x, r.home.y)));
+  let best = { x: Math.floor(MAP_WIDTH / 2), y: Math.floor(MAP_HEIGHT / 2) };
+  let bestScore = Infinity;
+  for (let y = 0; y < MAP_HEIGHT; y++) {
+    for (let x = 0; x < MAP_WIDTH; x++) {
+      const kind = grid[y][x];
+      if (kind === "W" || kind === "L" || kind === "M" || kind === "F" || taken.has(cellKey(x, y))) continue;
+      const score = Math.abs(x - 7.5) + Math.abs(y - 5.5) + (kind === "P" ? 0 : 3);
+      if (score < bestScore) {
+        bestScore = score;
+        best = { x, y };
+      }
+    }
+  }
+  return best;
 }
 
 export type CellTally = { count: number; residentNos: number[] };

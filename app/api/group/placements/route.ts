@@ -54,19 +54,21 @@ export async function POST(request: Request) {
   if (!check.ok) return jsonError(check.reason === "bad_input" ? 400 : 409, check.message, { reason: check.reason });
 
   const now = new Date().toISOString();
-  const { error } = moving
-    ? await db()
+  // 배치 저장과 모둠 시각 갱신을 동시에 보내 기다리는 시간을 줄인다.
+  const touch = db().from("groups").update({ updated_at: now }).eq("id", group.id);
+  const write = moving
+    ? db()
         .from("placements")
         .update({ x: input.x, y: input.y, updated_by: session.clientId, updated_at: now })
         .eq("group_id", group.id)
         .eq("id", id)
-    : await db()
+    : db()
         .from("placements")
         .insert({ id, group_id: group.id, facility_id: input.type, x: input.x, y: input.y, updated_by: session.clientId });
+  const [{ error }] = await Promise.all([write, touch]);
   if (error) {
     if (error.code === UNIQUE_VIOLATION) return jsonError(409, CONFLICT, { reason: "occupied" });
     return jsonError(500, "저장하지 못했어요.");
   }
-  await db().from("groups").update({ updated_at: now }).eq("id", group.id);
   return Response.json({ ok: true });
 }

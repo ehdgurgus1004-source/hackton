@@ -131,3 +131,19 @@ export const CLEARED_COLOR = CLEARED_SHAPE.color;
 export function terrainShapeAt(kind: CellKind, cleared: boolean): TerrainShape {
   return cleared ? CLEARED_SHAPE : terrainShape(kind);
 }
+
+// 주민 조사(1차시)의 3D 주민. 단순한 사람 모양이고 자리 번호마다 옷 색이 다르다. 높이는 칸 한 변이 1일 때의 값.
+export type VillagerLook = { shirt: string; pants: string; hair: string; skin: string };
+
+const VILLAGER_LOOKS: VillagerLook[] = [
+  { shirt: "#3f6fb8", pants: "#4b4b5a", hair: "#e5e5e5", skin: "#f2c9a0" },
+  { shirt: "#e0605c", pants: "#2f3b52", hair: "#2b2118", skin: "#f2c9a0" },
+  { shirt: "#d99a55", pants: "#5a4632", hair: "#4a2f1d", skin: "#f5d0b0" },
+  { shirt: "#4f9a55", pants: "#3a3a3a", hair: "#1f1f1f", skin: "#e8b88c" },
+];
+
+export function villagerLook(seat: number): VillagerLook {
+  return VILLAGER_LOOKS[(Math.max(1, seat) - 1) % VILLAGER_LOOKS.length];
+}
+
+export const VILLAGER_HEIGHT = 0.95;

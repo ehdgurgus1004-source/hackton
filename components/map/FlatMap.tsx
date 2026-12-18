@@ -1,4 +1,4 @@
-import type { PointerEvent as ReactPointerEvent } from "react";
+import { memo, useLayoutEffect, useRef, type PointerEvent as ReactPointerEvent } from "react";
 import { FACILITY_BY_ID } from "@/data/facilities";
 import type { Resident } from "@/data/residents";
 import type { TerrainId } from "@/data/terrains";
@@ -43,7 +43,7 @@ type FlatMapProps = {
 
 // 평면 보기: 정사각형 칸. 지형은 색, 시설은 emoji. 그림 파일이 없어도 돌아간다.
 // 칸마다 data-x, data-y를 달아 끌어다 놓을 때 마우스 아래 칸을 찾는다.
-export default function FlatMap({
+function FlatMapView({
   terrainId,
   facilities = [],
   landuse = {},
@@ -61,6 +61,13 @@ export default function FlatMap({
   terrainEdits,
   surveyLayer,
 }: FlatMapProps) {
+  // 부른 쪽이 매번 새 함수를 넘겨도 지도를 다시 그리지 않도록, 최신 함수는 ref로 부른다.
+  const handlers = useRef({ onResidentClick, onFacilityPointerDown, onCellClick });
+  useLayoutEffect(() => {
+    handlers.current = { onResidentClick, onFacilityPointerDown, onCellClick };
+  });
+  const hasCellClick = !!onCellClick;
+  const hasFacilityDown = !!onFacilityPointerDown;
   const grid = getTerrainGrid(terrainId);
   const dotsAt = new Map<string, number[]>();
   for (const d of surveyLayer?.dots ?? []) {
@@ -111,7 +118,7 @@ export default function FlatMap({
               data-y={y}
               title={label}
               aria-label={label}
-              onClick={onCellClick ? () => onCellClick(x, y) : undefined}
+              onClick={hasCellClick ? () => handlers.current.onCellClick?.(x, y) : undefined}
               className="relative flex aspect-square items-center justify-center select-none text-[clamp(10px,2.2vw,26px)] leading-none"
               style={{ backgroundColor: info.color }}
             >
@@ -130,7 +137,7 @@ export default function FlatMap({
                   aria-label={`${resident.name}${hasQuestion ? ", 물어볼 것이 있어요" : ""}`}
                   onClick={(e) => {
                     e.stopPropagation();
-                    onResidentClick?.(resident.id);
+                    handlers.current.onResidentClick?.(resident.id);
                   }}
                   className="relative z-10 flex h-full w-full items-center justify-center rounded-sm bg-white/70 ring-2 ring-inset ring-neutral-900"
                 >
@@ -146,7 +153,7 @@ export default function FlatMap({
                 </button>
               ) : facility ? (
                 <span
-                  onPointerDown={onFacilityPointerDown ? (e) => onFacilityPointerDown(facility, e) : undefined}
+                  onPointerDown={hasFacilityDown ? (e) => handlers.current.onFacilityPointerDown?.(facility, e) : undefined}
                   className={`relative z-10 cursor-grab ${draggingId === facility.id ? "opacity-30" : ""}`}
                 >
                   {FACILITY_BY_ID[facility.type].emoji}
@@ -216,3 +223,18 @@ export default function FlatMap({
     </div>
   );
 }
+
+const FUNCTION_PROPS = new Set<string>(["onResidentClick", "onFacilityPointerDown", "onCellClick"]);
+
+// 함수 말고 자료가 같으면 다시 그리지 않는다. 함수가 있는지 없는지는 바뀌면 다시 그린다.
+function samePropsIgnoringHandlers(a: FlatMapProps, b: FlatMapProps): boolean {
+  const keys = new Set([...Object.keys(a), ...Object.keys(b)]) as Set<keyof FlatMapProps>;
+  for (const k of keys) {
+    if (FUNCTION_PROPS.has(k)) {
+      if (!!a[k] !== !!b[k]) return false;
+    } else if (!Object.is(a[k], b[k])) return false;
+  }
+  return true;
+}
+
+export default memo(FlatMapView, samePropsIgnoringHandlers);

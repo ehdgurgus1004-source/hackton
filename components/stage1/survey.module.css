@@ -85,3 +85,193 @@
   border: 1px solid #fff;
   box-shadow: 0 0 0 1px #171717;
 }
+
+/* 3D 마을 주민 조사 */
+.stage {
+  position: relative;
+  border: 2px solid #171717;
+  background: #dcefff;
+}
+
+.stage3d {
+  height: min(66vh, 42rem);
+  min-height: 22rem;
+}
+
+.alertBanner {
+  position: absolute;
+  top: 0.75rem;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 25;
+  max-width: calc(100% - 1.5rem);
+  border: 3px solid #171717;
+  background: #fde047;
+  padding: 0.6rem 1.25rem;
+  font-size: 1.25rem;
+  font-weight: 800;
+  box-shadow: 0 4px 0 #171717;
+  animation: alertPop 0.9s ease-in-out infinite;
+  cursor: pointer;
+}
+
+@keyframes alertPop {
+  0%,
+  100% {
+    transform: translateX(-50%) scale(1);
+  }
+  50% {
+    transform: translateX(-50%) scale(1.06);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .alertBanner {
+    animation: none;
+  }
+}
+
+.talk {
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  padding: 0.5rem;
+  pointer-events: none;
+}
+
+.talk > * {
+  pointer-events: auto;
+}
+
+.talkAbs {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+}
+
+.talkHead {
+  display: flex;
+  align-items: flex-end;
+  gap: 0.5rem;
+}
+
+.bigPortrait {
+  width: 11rem;
+  height: 11rem;
+  border: 3px solid #171717;
+  border-bottom: 0;
+  background: #fff7d6;
+  font-size: 2.5rem;
+}
+
+.badges {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  align-items: flex-start;
+  padding-bottom: 0.4rem;
+}
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  border: 2px solid #171717;
+  background: #fff;
+  padding: 0.15rem 0.6rem;
+  font-size: 1.05rem;
+  font-weight: 800;
+}
+
+.badgeSoft {
+  border-color: #737373;
+  background: #e5e5e5;
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+
+.talkBox {
+  position: relative;
+  min-height: 7rem;
+  border: 3px solid #171717;
+  background: #fffdf5;
+  padding: 1.6rem 1rem 1.9rem;
+  text-align: left;
+  width: 100%;
+  cursor: pointer;
+  font-size: 1.3rem;
+  line-height: 1.6;
+}
+
+.talkBox:focus-visible {
+  outline: 3px solid #1d4ed8;
+  outline-offset: 2px;
+}
+
+.nameTag {
+  position: absolute;
+  top: -0.9rem;
+  left: 0.75rem;
+  border: 3px solid #171717;
+  background: #fde047;
+  padding: 0 0.75rem;
+  font-weight: 800;
+  font-size: 1.05rem;
+}
+
+.nextHint {
+  position: absolute;
+  right: 0.75rem;
+  bottom: 0.35rem;
+  font-size: 0.9rem;
+  color: #525252;
+}
+
+.stickerGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(7.5rem, 1fr));
+  gap: 0.5rem;
+}
+
+.sticker {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.15rem;
+  border: 3px solid #737373;
+  border-radius: 0.75rem;
+  background: #fef9c3;
+  padding: 0.4rem 0.25rem;
+  font-weight: 800;
+  font-size: 0.95rem;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.sticker .stickerIcon {
+  font-size: 2rem;
+  line-height: 1;
+}
+
+.sticker[aria-pressed="true"] {
+  border-color: #171717;
+  background: #fde047;
+  box-shadow: 0 0 0 3px #171717;
+}
+
+.sticker:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+@media (max-width: 640px) {
+  .bigPortrait {
+    width: 7rem;
+    height: 7rem;
+  }
+  .talkBox {
+    font-size: 1.1rem;
+  }
+}

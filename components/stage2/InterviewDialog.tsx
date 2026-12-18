@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import ResidentPortrait from "@/components/ResidentPortrait";
 import ResidentAnswer from "@/components/stage2/ResidentAnswer";
 import { CONNECTION_FALLBACK_ANSWER, historyFor, MAX_QUESTION_LENGTH, type ResidentStreamEvent } from "@/lib/interview";
 import type { InterviewMessage, Verdict } from "@/lib/store";
@@ -121,14 +122,12 @@ export default function InterviewDialog({
     >
       <div className="flex max-h-[75vh] flex-col gap-3 border-2 border-white bg-black p-4 text-white shadow-2xl">
         <header className="flex items-center gap-3">
-          <div className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden border-2 border-white bg-neutral-700 text-4xl">
-            {resident.portrait ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img src={resident.portrait} alt="" className="h-full w-full object-cover" />
-            ) : (
-              <span aria-hidden>🧑</span>
-            )}
-          </div>
+          <ResidentPortrait
+            residentId={resident.id}
+            portrait={resident.portrait ?? undefined}
+            name={resident.name}
+            className="h-40 w-40 shrink-0 border-2 border-white text-base"
+          />
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
               <strong className="text-lg">{resident.name}</strong>

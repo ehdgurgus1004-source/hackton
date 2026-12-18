@@ -95,6 +95,8 @@ export default function TechStage({ login, aiResidentIds }: { login: StudentLogi
     [login, ruleInput, aiResidentIds, rewriteQuestion],
   );
 
+  const residentsWithQuestion = useMemo(() => new Set((state?.pending ?? []).map((p) => p.residentId)), [state?.pending]);
+
   const [terrainTool, setTerrainTool] = useState(false);
   const [askCell, setAskCell] = useState<{ x: number; y: number; from: ClearableKind } | null>(null);
 
@@ -164,7 +166,6 @@ export default function TechStage({ login, aiResidentIds }: { login: StudentLogi
 
   if (!state || !facts) return <p className="p-8 text-center text-neutral-600">불러오는 중…</p>;
 
-  const residentsWithQuestion = new Set(state.pending.map((p) => p.residentId));
   const openQuestion = openResident ? state.pending.find((p) => p.residentId === openResident) : undefined;
   const handRaise = state.pending.some((p) => p.handRaise);
   function handleResidentClick(residentId: string) {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { getTerrainGrid } from "@/lib/map";
-import { canMarkSurvey, canSubmitSurvey, nextSurveyStep, parseCentralProblem, surveyStepOf, tallyMarks, type MarkInput } from "@/lib/survey";
+import { canMarkSurvey, canSubmitSurvey, nextSurveyStep, parseCentralProblem, surveyStepOf, tallyMarks, applyPending, stickerOf, villagerSpot, SURVEY_STICKERS, type MarkInput, type SurveyMark } from "@/lib/survey";
 
 function findCell(pred: (kind: string) => boolean) {
   const grid = getTerrainGrid("gimpo");
@@ -88,5 +88,30 @@ describe("surveyStepOf", () => {
     expect(surveyStepOf({ survey_step: 3 })).toBe(3);
     expect(surveyStepOf({})).toBe(0);
     expect(surveyStepOf({ survey_step: 9 })).toBe(0);
+  });
+});
+
+describe("불편 스티커", () => {
+  const m = (id: string, x = 1, memo = "위험하다"): SurveyMark => ({ id, residentNo: 1, seat: 1, x, y: 1, memo });
+  it("스티커는 메모 고르기 값과 같고 모르는 글자는 핀으로 보인다", () => {
+    expect(SURVEY_STICKERS.length).toBeGreaterThan(0);
+    expect(stickerOf("위험하다").short).toBe("위험해요");
+    expect(stickerOf("내가 쓴 말").emoji).toBe("📌");
+  });
+  it("확인 전의 붙이기, 바꾸기, 떼기를 서버 점 위에 덧씌운다", () => {
+    const server = [m("a"), m("b", 2)];
+    const out = applyPending(server, [
+      { op: "add", mark: m("c", 3) },
+      { op: "update", mark: m("a", 1, "너무 멀다") },
+      { op: "remove", mark: m("b", 2) },
+    ]);
+    expect(out.map((x) => [x.id, x.memo])).toEqual([["a", "너무 멀다"], ["c", "위험하다"]]);
+    expect(applyPending(server, [])).toBe(server);
+  });
+  it("주민 서는 칸은 물이 아니다", () => {
+    for (const seat of [1, 2, 3, 4]) {
+      const { x, y } = villagerSpot("gimpo", seat);
+      expect(["W", "L"]).not.toContain(getTerrainGrid("gimpo")[y][x]);
+    }
   });
 });

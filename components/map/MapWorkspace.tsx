@@ -42,18 +42,25 @@ export type MapWorkspaceProps = {
   onFlatPointerDown?: (e: ReactPointerEvent) => void;
 };
 
+// 기본값을 매번 새로 만들면 평면도가 다시 그려져서, 한 번만 만든다.
+const NO_FACILITIES: PlacedFacility[] = [];
+const NO_LANDUSE: Landuse = {};
+const NO_RESIDENTS: Resident[] = [];
+const NO_CELLS: { x: number; y: number; label: string }[] = [];
+const NO_ISSUES: Cell[] = [];
+
 const tabClass = (on: boolean) =>
   `border-2 border-neutral-900 px-3 py-1.5 font-bold ${on ? "bg-neutral-900 text-white" : "bg-white text-neutral-900 hover:bg-neutral-100"}`;
 
 export default function MapWorkspace(props: MapWorkspaceProps) {
   const {
     terrainId,
-    facilities = [],
-    landuse = {},
-    residents = [],
+    facilities = NO_FACILITIES,
+    landuse = NO_LANDUSE,
+    residents = NO_RESIDENTS,
     residentsWithQuestion,
-    problemCells = [],
-    issueCells = [],
+    problemCells = NO_CELLS,
+    issueCells = NO_ISSUES,
     defaultView = "3d",
     highlight,
     flash,

@@ -16,6 +16,8 @@ import {
   WINDOW_COLOR,
   facilityModel,
   terrainShapeAt,
+  villagerLook,
+  VILLAGER_HEIGHT,
   type BuildingModel,
   type FlatKind,
 } from "@/lib/model3d";
@@ -33,6 +35,10 @@ import { cellKey, type Cell, type Landuse, type PlacedFacility, type TerrainEdit
 import { registerCellResolver } from "@/components/map/cellPick";
 
 export type CellTone = Cell & { tone: "ok" | "bad" };
+
+// 주민 조사: 땅에 서 있는 주민(active는 말을 걸어오는 주민)과 칸에 붙은 불편 스티커.
+export type Villager3D = { id: string; seat: number; name: string; x: number; y: number; active: boolean };
+export type Sticker3D = { id: string; x: number; y: number; emoji: string; text: string };
 
 export type Map3DProps = {
   terrainId: TerrainId;
@@ -54,6 +60,8 @@ export type Map3DProps = {
   onFatal?: () => void;
   // 3단계에서 고른 땅. 없으면 원래 지도 그대로 그린다.
   terrainEdits?: TerrainEdits;
+  villagers?: Villager3D[];
+  stickers?: Sticker3D[];
 };
 
 type CameraView = "start" | "top" | "south";
@@ -361,7 +369,7 @@ function FlatFacility({ shape }: { shape: FlatKind }) {
 
 // 이름표: 시설과 주민 위에 emoji와 이름을 띄운다. 이름표마다 React 루트를 만드는 drei Html 대신,
 // 캔버스 위의 글자 층 하나에 그리고 매 장면마다 3D 위치를 화면 위치로 옮긴다. 늘 정면을 본다.
-type Label = { key: string; at: [number, number, number]; text: string; tone: "facility" | "resident" };
+type Label = { key: string; at: [number, number, number]; text: string; tone: "facility" | "resident" | "sticker" | "alert" };
 
 function facilityTop(type: string): number {
   const model = facilityModel(type);
@@ -390,6 +398,13 @@ function LabelProjector({ labels, refs }: { labels: Label[]; refs: { current: (H
   return null;
 }
 
+const LABEL_CLASS: Record<Label["tone"], string> = {
+  resident: "whitespace-nowrap rounded-full bg-neutral-900 px-1.5 text-xs font-bold text-white",
+  facility: "whitespace-nowrap rounded border border-neutral-800 bg-white/90 px-1 text-xs font-bold text-neutral-900",
+  sticker: "whitespace-nowrap rounded-lg border-2 border-neutral-900 bg-yellow-200 px-1.5 py-0.5 text-sm font-bold text-neutral-900 shadow",
+  alert: "whitespace-nowrap rounded-full border-2 border-neutral-900 bg-yellow-300 px-3 py-1 text-base font-bold text-neutral-900 shadow-lg",
+};
+
 function LabelLayer({ labels, refs }: { labels: Label[]; refs: { current: (HTMLSpanElement | null)[] } }) {
   return (
     <div aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden">
@@ -400,11 +415,7 @@ function LabelLayer({ labels, refs }: { labels: Label[]; refs: { current: (HTMLS
             refs.current[i] = el;
           }}
           style={{ position: "absolute", left: 0, top: 0, visibility: "hidden" }}
-          className={
-            l.tone === "resident"
-              ? "whitespace-nowrap rounded-full bg-neutral-900 px-1.5 text-xs font-bold text-white"
-              : "whitespace-nowrap rounded border border-neutral-800 bg-white/90 px-1 text-xs font-bold text-neutral-900"
-          }
+          className={LABEL_CLASS[l.tone]}
         >
           {l.text}
         </span>
@@ -425,6 +436,57 @@ function FacilityOnMap({ facility, ground, selected }: { facility: PlacedFacilit
 
 const PIN_COLORS = ["#e0605c", "#3f6fb8", "#d99a55", "#4f9a55"];
 const PIN_OFFSET = 0.3;
+
+// 단순한 사람 모양 주민. 말을 걸어오는 주민(active)은 폴짝 뛰고 발밑에 노란 고리가 생긴다.
+function VillagerFigure({ villager, ground }: { villager: Villager3D; ground: number }) {
+  const [cx, cz] = cellCenter(villager.x, villager.y);
+  const look = villagerLook(villager.seat);
+  const body = useRef<THREE.Group>(null);
+  useFrame(({ clock }) => {
+    if (body.current) body.current.position.y = villager.active ? Math.abs(Math.sin(clock.elapsedTime * 4)) * 0.12 : 0;
+  });
+  const h = VILLAGER_HEIGHT;
+  return (
+    <group position={[cx, ground, cz]} userData={{ cell: [villager.x, villager.y] }}>
+      {villager.active && (
+        <mesh position={[0, 0.02, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+          <ringGeometry args={[0.3, 0.42, 24]} />
+          <meshBasicMaterial color="#facc15" />
+        </mesh>
+      )}
+      <group ref={body}>
+        <mesh position={[-0.07, h * 0.15, 0]} castShadow>
+          <boxGeometry args={[0.1, h * 0.3, 0.12]} />
+          <Lambert color={look.pants} />
+        </mesh>
+        <mesh position={[0.07, h * 0.15, 0]} castShadow>
+          <boxGeometry args={[0.1, h * 0.3, 0.12]} />
+          <Lambert color={look.pants} />
+        </mesh>
+        <mesh position={[0, h * 0.45, 0]} castShadow>
+          <boxGeometry args={[0.3, h * 0.32, 0.18]} />
+          <Lambert color={look.shirt} />
+        </mesh>
+        <mesh position={[-0.2, h * 0.45, 0]} castShadow>
+          <boxGeometry args={[0.07, h * 0.28, 0.1]} />
+          <Lambert color={look.shirt} />
+        </mesh>
+        <mesh position={[0.2, h * 0.45, 0]} castShadow>
+          <boxGeometry args={[0.07, h * 0.28, 0.1]} />
+          <Lambert color={look.shirt} />
+        </mesh>
+        <mesh position={[0, h * 0.72, 0]} castShadow>
+          <sphereGeometry args={[0.15, 16, 16]} />
+          <Lambert color={look.skin} />
+        </mesh>
+        <mesh position={[0, h * 0.78, -0.03]} castShadow>
+          <sphereGeometry args={[0.155, 16, 16, 0, Math.PI * 2, 0, Math.PI * 0.55]} />
+          <Lambert color={look.hair} />
+        </mesh>
+      </group>
+    </group>
+  );
+}
 
 function ResidentPin({ resident, ground, color }: { resident: Resident; ground: number; color: string }) {
   const [cx, cz] = cellCenter(resident.home.x, resident.home.y);
@@ -639,6 +701,8 @@ export default function Map3D({
   hint,
   onFatal,
   terrainEdits,
+  villagers = [],
+  stickers = [],
 }: Map3DProps) {
   const grid = useMemo(() => getTerrainGrid(terrainId), [terrainId]);
   const clearedKey = terrainEdits ? Object.keys(terrainEdits).join("|") : "";
@@ -678,8 +742,25 @@ export default function Map3D({
         tone: "resident",
       });
     }
+    const stackAt = new Map<string, number>();
+    for (const s of stickers) {
+      const k = cellKey(s.x, s.y);
+      const n = stackAt.get(k) ?? 0;
+      stackAt.set(k, n + 1);
+      const [cx, cz] = cellCenter(s.x, s.y);
+      out.push({ key: `s-${s.id}`, at: [cx, ground(s.x, s.y) + 0.3 + n * 0.32, cz], text: `${s.emoji} ${s.text}`, tone: "sticker" });
+    }
+    for (const v of villagers) {
+      const [cx, cz] = cellCenter(v.x, v.y);
+      out.push({
+        key: `v-${v.id}`,
+        at: [cx, ground(v.x, v.y) + VILLAGER_HEIGHT + 0.45, cz],
+        text: v.active ? `❗ ${v.name}` : v.name,
+        tone: v.active ? "alert" : "resident",
+      });
+    }
     return out;
-  }, [facilities, residents, residentsWithQuestion, grid, cleared]);
+  }, [facilities, residents, residentsWithQuestion, stickers, villagers, grid, cleared]);
 
   function goTo(v: CameraView) {
     setView((prev) => ({ view: v, nonce: prev.nonce + 1 }));
@@ -732,7 +813,15 @@ export default function Map3D({
               color={PIN_COLORS[i % PIN_COLORS.length]}
             />
           ))}
+
+          {villagers.map((v) => (
+            <VillagerFigure key={v.id} villager={v} ground={groundAt(v.x, v.y)} />
+          ))}
         </group>
+
+        {stickers.map((s) => (
+          <OverlayPlate key={`st-${s.id}`} x={s.x} y={s.y} top={groundAt(s.x, s.y)} color="#facc15" opacity={0.55} />
+        ))}
 
         {showLanduse &&
           Object.entries(landuse).map(([key, kind]) => {
