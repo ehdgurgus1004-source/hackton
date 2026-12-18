@@ -15,7 +15,7 @@ import { getSurveyResidents, SURVEY_EXPRESSIONS, SURVEY_LIMITS, type SurveyResid
 import { getTerrainGrid } from "@/lib/map";
 import { askResident } from "@/lib/residentFetch";
 import { DEMO_STEP_EVENT, type StudentLogin } from "@/lib/store";
-import { applyPending, stickerOf, SURVEY_STICKERS, villagerSpot, type PendingMark, type SurveyMark, type SurveyMarkOp } from "@/lib/survey";
+import { applyPending, shownStepMarks, stickerOf, SURVEY_STICKERS, villagerSpot, type PendingMark, type SurveyMark, type SurveyMarkOp } from "@/lib/survey";
 import {
   appendTalk,
   closestAnswer,
@@ -289,7 +289,9 @@ function SurveyScene({ login, step, seat, marks, postMark, talks, addTalk }: Sce
   const mine = seat === step;
   const current = marks.filter((m) => m.residentNo === step);
   const talkResident = residents.find((r) => r.seat === talkSeat) ?? resident;
-  const stickers3D = current.map((m) => {
+  // 이야기를 듣기 전에는 지도와 '붙인 스티커' 줄에 이름표를 미리 보이지 않는다(시연 자료나 다른 기기에서 붙인 것 포함).
+  const shown = shownStepMarks(marks, step, heard);
+  const stickers3D = shown.map((m) => {
     const s = stickerOf(m.memo);
     return { id: m.id, x: m.x, y: m.y, emoji: s.emoji, text: s.short };
   });
@@ -395,7 +397,7 @@ function SurveyScene({ login, step, seat, marks, postMark, talks, addTalk }: Sce
         <div className="flex flex-col gap-2">
           <div className={`${styles.stage} relative`}>
             {alertNode}
-            <FlatMap terrainId={login.terrainId} surveyLayer={{ dots: current }} onCellClick={(x, y) => handleCell(x, y)} />
+            <FlatMap terrainId={login.terrainId} surveyLayer={{ dots: shown }} onCellClick={(x, y) => handleCell(x, y)} />
           </div>
           {talkNode}
           {stickers3D.length > 0 && (
@@ -436,7 +438,9 @@ function SurveyScene({ login, step, seat, marks, postMark, talks, addTalk }: Sce
         {notice}
       </p>
 
-      {mine ? (
+      {heard === 0 ? (
+        <p className="border-2 border-dashed border-neutral-400 p-3 text-center">먼저 주민의 이야기를 들어요.</p>
+      ) : mine ? (
         <section className="flex flex-col gap-2 border-2 border-neutral-900 bg-white p-3" aria-label="불편 스티커">
           <h3 className="font-bold">
             불편 스티커 ({current.length}/{SURVEY_LIMITS.marksPerResident})

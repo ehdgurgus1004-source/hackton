@@ -175,6 +175,12 @@ export function applyPending(server: SurveyMark[], pending: PendingMark[]): Surv
   return out;
 }
 
+// 지금 차례 주민의 이야기를 한 줄도 듣기 전에는 그 주민 단계의 스티커 이름표를 미리 보여 주지 않는다.
+export function shownStepMarks(marks: SurveyMark[], step: number, heard: number): SurveyMark[] {
+  if (heard <= 0) return [];
+  return marks.filter((m) => m.residentNo === step);
+}
+
 // ---------- 3D 마을 주민의 자리 ----------
 
 // 집이 있는 주민(평창은 4명 모두)은 그 집 칸에, 집이 없는 4번 주민은 지도 가운데에서 가장 가까운 풀밭 칸에 선다. 물, 산, 숲 칸은 피한다.

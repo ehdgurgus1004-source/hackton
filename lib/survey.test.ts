@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { getTerrainGrid, mapSize } from "@/lib/map";
-import { demoNextStep, demoSceneOf, demoSceneStep, demoSurveyStep, canMarkSurvey, canSubmitSurvey, getMapResidents, nextSurveyStep, parseCentralProblem, problemsFromCentral, surveyStepOf, tallyMarks, applyPending, stickerOf, villagerSpot, SURVEY_STICKERS, type MarkInput, type SurveyMark } from "@/lib/survey";
+import { demoNextStep, demoSceneOf, demoSceneStep, demoSurveyStep, canMarkSurvey, canSubmitSurvey, getMapResidents, nextSurveyStep, parseCentralProblem, problemsFromCentral, surveyStepOf, tallyMarks, applyPending, shownStepMarks, stickerOf, villagerSpot, SURVEY_STICKERS, type MarkInput, type SurveyMark } from "@/lib/survey";
 import { getResidents } from "@/data/residents";
 
 describe("getMapResidents", () => {
@@ -183,5 +183,18 @@ describe("불편 스티커", () => {
       const { x, y } = villagerSpot("gimpo", seat);
       expect(["W", "L"]).not.toContain(getTerrainGrid("gimpo")[y][x]);
     }
+  });
+});
+
+describe("shownStepMarks", () => {
+  const marks: SurveyMark[] = [
+    { id: "a", residentNo: 1, seat: 1, x: 1, y: 1, memo: "m" },
+    { id: "b", residentNo: 2, seat: 2, x: 2, y: 2, memo: "m" },
+  ];
+  it("이야기를 듣기 전(heard 0)에는 미리 들어간 스티커도 보여 주지 않는다", () => {
+    expect(shownStepMarks(marks, 2, 0)).toEqual([]);
+  });
+  it("한 줄이라도 들으면 지금 차례 주민의 스티커만 보여 준다", () => {
+    expect(shownStepMarks(marks, 2, 1).map((m) => m.id)).toEqual(["b"]);
   });
 });
