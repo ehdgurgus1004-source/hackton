@@ -7,7 +7,7 @@ import { EMPTY_EVALUATION, type Evaluation } from "@/lib/evaluation";
 import type { Landuse, NotebookRequest, PlacedFacility, RuleId, TerrainEdits } from "@/lib/rules";
 import type { Problem, RecorderStep, RecorderTurn } from "@/lib/social";
 import type { PendingQuestion } from "@/lib/stage3";
-import type { CentralProblem, SurveyMark, SurveyMarkOp } from "@/lib/survey";
+import { demoSceneStep, demoSurveyStep, isSceneAfter, type CentralProblem, type SurveyMark, type SurveyMarkOp } from "@/lib/survey";
 
 export type StudentLogin = {
   classCode: string;
@@ -190,6 +190,8 @@ type Entry = {
   state: GroupState;
   openStage: number | null;
   surveyStep: number;
+  // 시연용 단추로 단계를 옮길 때마다 늘린다. 폴링이 읽는 사이에 옮겼다면 그 단계 값은 낡았다.
+  stepSeq: number;
   surveyMarks: SurveyMark[];
   comments: TeacherComment[];
   dirty: Set<string>;
@@ -212,6 +214,7 @@ function entryOf(login: StudentLogin): Entry {
       state: initialGroupState(login.terrainId),
       openStage: null,
       surveyStep: 0,
+      stepSeq: 0,
       surveyMarks: [],
       comments: [],
       dirty: new Set(),
@@ -238,6 +241,59 @@ export function readOpenStage(login: StudentLogin): number | null {
 // 주민 조사(14장 1-0)의 지금 자리와 점. 서버 값을 3초마다 읽는다. 학생이 surveyStep을 바꾸는 길은 없다.
 export function readSurveyStep(login: StudentLogin): number {
   return entryOf(login).surveyStep;
+}
+
+// 시연용 가정·기술: 지금 화면이 활동 후(부탁이 있거나 시설이 있음)인지.
+export function readSceneAfter(login: StudentLogin): boolean {
+  const e = entryOf(login);
+  return isSceneAfter(e.openStage ?? 0, { requests: e.state.requests.length, facilities: e.state.facilities.length });
+}
+
+// 시연용 장면이 바뀐 뒤: 보낼 것과 폴링 보호를 버리고 서버의 새 상태를 바로 받아 그린다.
+async function adoptServerNow(e: Entry): Promise<void> {
+  const r = await api("/api/group", "GET");
+  if (!r.ok) return;
+  const data = r.data as unknown as GroupResponse;
+  if (e.flushTimer) {
+    clearTimeout(e.flushTimer);
+    e.flushTimer = null;
+  }
+  e.dirty.clear();
+  e.state = { ...initialGroupState(e.login.terrainId), ...data.state, facilities: data.facilities };
+  e.version++;
+  e.openStage = data.openStage;
+  e.surveyStep = typeof data.surveyStep === "number" ? data.surveyStep : 0;
+  e.surveyMarks = Array.isArray(data.surveyMarks) ? data.surveyMarks : [];
+  e.stepSeq++;
+  notify();
+}
+
+// 시연용(1모둠 전용): 사회는 화면의 단계를 먼저 옮기고 서버에 보낸다. 가정·기술은 서버가 활동 전/후 장면으로 바꾼 뒤 바로 읽어 온다.
+export function sendDemoStep(login: StudentLogin, action: "next" | "prev"): void {
+  const e = entryOf(login);
+  const stage = e.openStage ?? 0;
+  if (stage === 2 || stage === 3) {
+    const scene = demoSceneStep({ groupNumber: login.groupNumber, openStage: stage, after: readSceneAfter(login), action });
+    if (!scene.ok) return;
+    enqueue(e, async () => {
+      const r = await api("/api/group/demo-step", "POST", { action });
+      if (!r.ok) handleFailure(e, r);
+      else await adoptServerNow(e);
+    });
+    return;
+  }
+  const check = demoSurveyStep({ groupNumber: login.groupNumber, openStage: stage, step: e.surveyStep, action });
+  if (!check.ok) return;
+  e.surveyStep = check.step;
+  e.stepSeq++;
+  notify();
+  enqueue(e, async () => {
+    const r = await api("/api/group/demo-step", "POST", { action });
+    if (!r.ok) {
+      e.stepSeq++;
+      handleFailure(e, r);
+    } else setTimeout(() => void pollOnce(e), 0);
+  });
 }
 
 const NO_MARKS: SurveyMark[] = [];
@@ -379,6 +435,7 @@ type GroupResponse = {
 async function pollOnce(e: Entry): Promise<void> {
   const version = e.version;
   const settled = e.settled;
+  const stepSeq = e.stepSeq;
   const r = await api("/api/group", "GET");
   if (!r.ok) {
     if (r.status === 401) setNotice("다시 들어가 주세요. 로그인이 끝났어요.", true);
@@ -392,7 +449,8 @@ async function pollOnce(e: Entry): Promise<void> {
     notify();
   }
   // 조사 자리와 점은 학생이 고치는 값이 아니라서 늘 서버 값을 쓴다.
-  const surveyStep = typeof data.surveyStep === "number" ? data.surveyStep : 0;
+  const stepStale = stepSeq !== e.stepSeq || (e.inflight > 0 && e.stepSeq > 0);
+  const surveyStep = stepStale ? e.surveyStep : typeof data.surveyStep === "number" ? data.surveyStep : 0;
   const surveyMarks = Array.isArray(data.surveyMarks) ? data.surveyMarks : [];
   if (surveyStep !== e.surveyStep || JSON.stringify(surveyMarks) !== JSON.stringify(e.surveyMarks)) {
     e.surveyStep = surveyStep;

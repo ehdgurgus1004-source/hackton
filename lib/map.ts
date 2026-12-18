@@ -1,9 +1,26 @@
 import type { LanduseKind } from "@/data/seeds";
 import { TERRAINS, type TerrainId } from "@/data/terrains";
 
-// DESIGN.md 5장. 왼쪽 위가 (0,0), 가로 16칸, 세로 12칸.
-export const MAP_WIDTH = 16;
-export const MAP_HEIGHT = 12;
+// DESIGN.md 5장. 왼쪽 위가 (0,0). 지도 크기는 지형마다 다르다(대부분 16x12, 평창은 32x24).
+// 칸 수는 지도 배열의 길이로 읽는다. 지형을 모르는 자리의 입력 검사만 아래 최대 크기를 쓴다.
+export const MAX_MAP_WIDTH = 32;
+export const MAX_MAP_HEIGHT = 24;
+
+export type MapSize = { width: number; height: number };
+
+export function gridSize(grid: readonly (readonly unknown[])[]): MapSize {
+  return { width: grid[0]?.length ?? 0, height: grid.length };
+}
+
+export function mapSize(terrainId: TerrainId): MapSize {
+  const rows = TERRAINS[terrainId]?.map;
+  if (!rows?.length) return { width: MAX_MAP_WIDTH, height: MAX_MAP_HEIGHT };
+  return { width: rows[0].length, height: rows.length };
+}
+
+export function inSize(size: MapSize, x: number, y: number): boolean {
+  return Number.isInteger(x) && Number.isInteger(y) && x >= 0 && x < size.width && y >= 0 && y < size.height;
+}
 
 export type CellKind = "P" | "F" | "M" | "T" | "S" | "R" | "L" | "W";
 
@@ -42,12 +59,13 @@ function isCellKind(c: string): c is CellKind {
 }
 
 export function parseMap(rows: string[]): CellKind[][] {
-  if (rows.length !== MAP_HEIGHT) {
-    throw new Error(`지도는 ${MAP_HEIGHT}줄이어야 합니다: ${rows.length}줄`);
+  if (rows.length === 0 || rows.length > MAX_MAP_HEIGHT) {
+    throw new Error(`지도는 1~${MAX_MAP_HEIGHT}줄이어야 합니다: ${rows.length}줄`);
   }
+  const width = rows[0].length;
   return rows.map((row, y) => {
-    if (row.length !== MAP_WIDTH) {
-      throw new Error(`지도 ${y}번째 줄은 ${MAP_WIDTH}글자여야 합니다: ${row.length}글자`);
+    if (row.length !== width || width > MAX_MAP_WIDTH) {
+      throw new Error(`지도 ${y}번째 줄은 첫 줄과 같은 ${width}글자(최대 ${MAX_MAP_WIDTH})여야 합니다: ${row.length}글자`);
     }
     return row.split("").map((c, x) => {
       if (!isCellKind(c)) throw new Error(`(${x}, ${y}) 칸의 글자 '${c}'를 알 수 없습니다`);

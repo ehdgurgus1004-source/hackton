@@ -220,16 +220,16 @@ function SurveyScene({ login, step, seat, marks, postMark }: { login: StudentLog
   const [broken, setBroken] = useState(false);
   const [mapKey, setMapKey] = useState(0);
   const [talk, setTalk] = useState<"alert" | "open" | "closed">("alert");
+  const [talkSeat, setTalkSeat] = useState(step);
   const [talkRun, setTalkRun] = useState(0);
   const [heard, setHeard] = useState(0);
   const [tool, setTool] = useState<Tool>(null);
   const [notice, setNotice] = useState("");
 
+  // 처음부터 주민 모두가 마을에 있고, 지금 차례인 주민만 active(느낌표와 폴짝)다.
   const villagers = useMemo<Villager3D[]>(
     () =>
-      residents
-        .filter((r) => r.seat <= step)
-        .map((r) => ({ id: r.residentId, seat: r.seat, name: r.name, active: r.seat === step, ...villagerSpot(login.terrainId, r.seat) })),
+      residents.map((r) => ({ id: r.residentId, seat: r.seat, name: r.name, active: r.seat === step, ...villagerSpot(login.terrainId, r.seat) })),
     [residents, step, login.terrainId],
   );
 
@@ -237,7 +237,7 @@ function SurveyScene({ login, step, seat, marks, postMark }: { login: StudentLog
 
   const mine = seat === step;
   const current = marks.filter((m) => m.residentNo === step);
-  const spot = villagers.find((v) => v.active);
+  const talkResident = residents.find((r) => r.seat === talkSeat) ?? resident;
   const stickers3D = current.map((m) => {
     const s = stickerOf(m.memo);
     return { id: m.id, x: m.x, y: m.y, emoji: s.emoji, text: s.short };
@@ -254,15 +254,23 @@ function SurveyScene({ login, step, seat, marks, postMark }: { login: StudentLog
     });
   }
 
-  function openTalk() {
+  function openTalk(forSeat = step) {
+    setTalkSeat(forSeat);
     setTalkRun((n) => n + 1);
     setTalk("open");
   }
 
+  function closeTalk() {
+    // 지난 주민의 이야기를 다시 본 뒤에는, 아직 못 들은 지금 주민의 알림으로 돌아간다.
+    setTalk(talkSeat !== step && heard === 0 ? "alert" : "closed");
+  }
+
   function handleCell(x: number, y: number) {
-    const onVillager = spot?.x === x && spot?.y === y;
-    if (onVillager && (talk === "alert" || tool === null)) {
-      openTalk();
+    const onVillager = villagers.find((v) => v.x === x && v.y === y);
+    if (onVillager && ((talk === "alert" && onVillager.active) || tool === null)) {
+      if (onVillager.seat > step) return say(`${onVillager.name}님은 아직 말을 걸어오지 않았어요. 차례가 되면 만나요.`);
+      say("");
+      openTalk(onVillager.seat);
       return;
     }
     if (!mine) return;
@@ -289,16 +297,18 @@ function SurveyScene({ login, step, seat, marks, postMark }: { login: StudentLog
     talk === "open" ? (
       <DialogBox
         key={talkRun}
-        resident={resident}
+        resident={talkResident}
         className={use3D ? styles.talkAbs : ""}
-        onProgress={(i) => setHeard((h) => Math.max(h, i + 1))}
-        onClose={() => setTalk("closed")}
+        onProgress={(i) => {
+          if (talkSeat === step) setHeard((h) => Math.max(h, i + 1));
+        }}
+        onClose={closeTalk}
       />
     ) : null;
 
   const alertNode =
     talk === "alert" ? (
-      <button type="button" className={styles.alertBanner} onClick={openTalk}>
+      <button type="button" className={styles.alertBanner} onClick={() => openTalk()}>
         ❗ {resident.name}님이 말을 걸어왔다! <span className="block text-base font-bold">눌러서 이야기를 들어요</span>
       </button>
     ) : null;
@@ -362,6 +372,10 @@ function SurveyScene({ login, step, seat, marks, postMark }: { login: StudentLog
         </p>
       </div>
 
+      <p className="text-center text-sm text-neutral-700">
+        마을에는 주민 4명이 살고 있어요. ❗가 뜬 주민이 지금 말을 거는 주민이에요. 이미 만난 주민을 누르면 이야기를 다시 볼 수 있어요.
+      </p>
+
       {placed}
 
       <p role="status" aria-live="polite" className="min-h-6 text-center font-bold text-red-700">
@@ -403,7 +417,7 @@ function SurveyScene({ login, step, seat, marks, postMark }: { login: StudentLog
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="font-bold">{resident.name}님이 한 말</h3>
           {talk !== "open" && (
-            <button type="button" onClick={openTalk} className="border-2 border-neutral-900 px-3 py-1 font-bold">
+            <button type="button" onClick={() => openTalk()} className="border-2 border-neutral-900 px-3 py-1 font-bold">
               {talk === "alert" ? "이야기 듣기" : "다시 듣기"}
             </button>
           )}

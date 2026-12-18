@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { EMPTY_EVALUATION, evaluationFacts, isEvaluationComplete, normalizeEvaluation } from "@/lib/evaluation";
-import { MAP_HEIGHT, MAP_WIDTH, type CellKind } from "@/lib/map";
+import type { CellKind } from "@/lib/map";
 import type { NotebookRequest, RuleInput } from "@/lib/rules";
 
-const grid: CellKind[][] = Array.from({ length: MAP_HEIGHT }, () => Array.from({ length: MAP_WIDTH }, () => "P" as CellKind));
+const grid: CellKind[][] = Array.from({ length: 12 }, () => Array.from({ length: 16 }, () => "P" as CellKind));
 const residents = [{ id: "r1", home: { x: 0, y: 0 } }];
 const request = (id: string, relation: "within" | "beyond", distance: number, facilityId: "park" | "factory"): NotebookRequest => ({
   id,

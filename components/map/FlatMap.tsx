@@ -1,8 +1,8 @@
-import { memo, useLayoutEffect, useRef, type PointerEvent as ReactPointerEvent } from "react";
+import { memo, useLayoutEffect, useRef, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
 import { FACILITY_BY_ID } from "@/data/facilities";
 import type { Resident } from "@/data/residents";
 import type { TerrainId } from "@/data/terrains";
-import { CELL_KINDS, LANDUSE_KINDS, MAP_WIDTH, getTerrainGrid } from "@/lib/map";
+import { CELL_KINDS, LANDUSE_KINDS, getTerrainGrid, gridSize } from "@/lib/map";
 import { cellKey, type Landuse, type PlacedFacility, type TerrainEdits } from "@/lib/rules";
 import { CLEARED_COLOR } from "@/lib/model3d";
 
@@ -69,6 +69,8 @@ function FlatMapView({
   const hasCellClick = !!onCellClick;
   const hasFacilityDown = !!onFacilityPointerDown;
   const grid = getTerrainGrid(terrainId);
+  // 칸이 많은 지도는 칸이 작아지므로 글자와 점도 같은 비율로 줄인다(--cs = 16 / 가로 칸 수).
+  const { width } = gridSize(grid);
   const dotsAt = new Map<string, number[]>();
   for (const d of surveyLayer?.dots ?? []) {
     const k = cellKey(d.x, d.y);
@@ -86,7 +88,7 @@ function FlatMapView({
       role="grid"
       aria-label="지도"
       className="grid w-full touch-none gap-px border-2 border-neutral-800 bg-neutral-800"
-      style={{ gridTemplateColumns: `repeat(${MAP_WIDTH}, minmax(0, 1fr))` }}
+      style={{ gridTemplateColumns: `repeat(${width}, minmax(0, 1fr))`, "--cs": 16 / width } as CSSProperties}
     >
       {grid.flatMap((row, y) =>
         row.map((kind, x) => {
@@ -119,7 +121,7 @@ function FlatMapView({
               title={label}
               aria-label={label}
               onClick={hasCellClick ? () => handlers.current.onCellClick?.(x, y) : undefined}
-              className="relative flex aspect-square items-center justify-center select-none text-[clamp(10px,2.2vw,26px)] leading-none"
+              className="relative flex aspect-square items-center justify-center select-none text-[clamp(8px,calc(2.2vw*var(--cs)),26px)] leading-none"
               style={{ backgroundColor: info.color }}
             >
               {use && (
@@ -179,9 +181,9 @@ function FlatMapView({
                       className="flex items-center justify-center rounded-full border border-white font-bold leading-none text-white"
                       style={{
                         backgroundColor: SURVEY_DOT_COLORS[n] ?? "#404040",
-                        width: "clamp(10px, 1.5vw, 18px)",
-                        height: "clamp(10px, 1.5vw, 18px)",
-                        fontSize: "clamp(7px, 1vw, 11px)",
+                        width: "clamp(8px, calc(1.5vw * var(--cs)), 18px)",
+                        height: "clamp(8px, calc(1.5vw * var(--cs)), 18px)",
+                        fontSize: "clamp(6px, calc(1vw * var(--cs)), 11px)",
                       }}
                     >
                       {n}

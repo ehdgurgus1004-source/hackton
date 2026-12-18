@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { getTerrainGrid } from "@/lib/map";
-import { canMarkSurvey, canSubmitSurvey, nextSurveyStep, parseCentralProblem, surveyStepOf, tallyMarks, applyPending, stickerOf, villagerSpot, SURVEY_STICKERS, type MarkInput, type SurveyMark } from "@/lib/survey";
+import { getTerrainGrid, mapSize } from "@/lib/map";
+import { demoSceneStep, demoSurveyStep, isSceneAfter, canMarkSurvey, canSubmitSurvey, nextSurveyStep, parseCentralProblem, surveyStepOf, tallyMarks, applyPending, stickerOf, villagerSpot, SURVEY_STICKERS, type MarkInput, type SurveyMark } from "@/lib/survey";
 
 function findCell(pred: (kind: string) => boolean) {
   const grid = getTerrainGrid("gimpo");
@@ -70,7 +70,7 @@ describe("중심 문제", () => {
     expect(parseCentralProblem(full)).toEqual(full);
     expect(parseCentralProblem({ ...full, cells: [] })).not.toBeNull();
     expect(parseCentralProblem({ ...full, type: "정답" })).toBeNull();
-    expect(parseCentralProblem({ ...full, cells: ["16,0"] })).toBeNull();
+    expect(parseCentralProblem({ ...full, cells: ["16,0"] }, mapSize("gimpo"))).toBeNull();
     expect(parseCentralProblem("x")).toBeNull();
   });
   it("step 6이면 유형, 칸, 이유가 있어야 제출한다", () => {
@@ -80,6 +80,50 @@ describe("중심 문제", () => {
     for (const bad of [undefined, { ...full, cells: [] }, { ...full, reason: "  " }]) {
       expect(canSubmitSurvey(6, bad)).toEqual({ ok: false, message: "조사에서 정한 중심 문제를 적어 주세요." });
     }
+  });
+});
+
+describe("demoSurveyStep (시연용 1모둠 단추)", () => {
+  const base = { groupNumber: 1, openStage: 1, step: 2 };
+  it("1모둠만 허용한다", () => {
+    expect(demoSurveyStep({ ...base, action: "next" })).toEqual({ ok: true, step: 3 });
+    expect(demoSurveyStep({ ...base, action: "prev" })).toEqual({ ok: true, step: 1 });
+    expect(demoSurveyStep({ ...base, groupNumber: 2, action: "next" })).toMatchObject({ ok: false, status: 403 });
+  });
+  it("범위 밖과 닫힌 교과는 거절한다", () => {
+    expect(demoSurveyStep({ ...base, step: 6, action: "next" })).toMatchObject({ ok: false });
+    expect(demoSurveyStep({ ...base, step: 1, action: "prev" })).toMatchObject({ ok: false });
+    expect(demoSurveyStep({ ...base, openStage: 2, action: "next" })).toMatchObject({ ok: false });
+    expect(demoSurveyStep({ ...base, action: "jump" })).toMatchObject({ ok: false, status: 400 });
+  });
+  it("0에서 다음은 조사 시작이다", () => {
+    expect(demoSurveyStep({ ...base, step: 0, action: "next" })).toEqual({ ok: true, step: 1 });
+  });
+});
+
+describe("demoSceneStep (가정·기술 활동 전/후)", () => {
+  const base = { groupNumber: 1, openStage: 2, after: false };
+  it("가정: 전은 사회 끝, 후는 가정 끝", () => {
+    expect(demoSceneStep({ ...base, action: "next" })).toEqual({ ok: true, level: "home", after: true });
+    expect(demoSceneStep({ ...base, after: true, action: "prev" })).toEqual({ ok: true, level: "social", after: false });
+  });
+  it("기술: 전은 가정 끝, 후는 기술 끝", () => {
+    expect(demoSceneStep({ ...base, openStage: 3, action: "next" })).toEqual({ ok: true, level: "tech", after: true });
+    expect(demoSceneStep({ ...base, openStage: 3, after: true, action: "prev" })).toEqual({ ok: true, level: "home", after: false });
+  });
+  it("1모둠만, 열린 교과만 허용한다", () => {
+    expect(demoSceneStep({ ...base, groupNumber: 2, action: "next" })).toMatchObject({ ok: false, status: 403 });
+    expect(demoSceneStep({ ...base, openStage: 1, action: "next" })).toMatchObject({ ok: false, status: 409 });
+    expect(demoSceneStep({ ...base, openStage: 0, action: "next" })).toMatchObject({ ok: false, status: 409 });
+    expect(demoSceneStep({ ...base, action: "prev" })).toMatchObject({ ok: false, status: 409 });
+    expect(demoSceneStep({ ...base, after: true, action: "next" })).toMatchObject({ ok: false, status: 409 });
+    expect(demoSceneStep({ ...base, action: "jump" })).toMatchObject({ ok: false, status: 400 });
+  });
+  it("활동 후인지는 부탁(가정)·시설(기술)로 안다", () => {
+    expect(isSceneAfter(2, { requests: 3, facilities: 0 })).toBe(true);
+    expect(isSceneAfter(2, { requests: 0, facilities: 5 })).toBe(false);
+    expect(isSceneAfter(3, { requests: 3, facilities: 0 })).toBe(false);
+    expect(isSceneAfter(3, { requests: 3, facilities: 5 })).toBe(true);
   });
 });
 

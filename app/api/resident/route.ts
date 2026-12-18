@@ -43,7 +43,7 @@ import {
   type HistoryMessage,
 } from "@/lib/prompts";
 import { getResidentProfile, type ResidentProfile } from "@/lib/residentProfiles";
-import { getTerrainGrid } from "@/lib/map";
+import { getTerrainGrid, gridSize } from "@/lib/map";
 import {
   evidenceText,
   isSingleQuestion,
@@ -181,7 +181,7 @@ async function recorder(request: Request, body: Record<string, unknown>) {
   const terrain = TERRAINS[terrainId as TerrainId];
   const grid = getTerrainGrid(terrain.id);
 
-  const problems = parseProblems(body.problems, step === "map");
+  const problems = parseProblems(body.problems, step === "map", gridSize(grid));
   if (!problems) return jsonError(400, "문제와 근거를 먼저 써 주세요.");
 
   let written: string;

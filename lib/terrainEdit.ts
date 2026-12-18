@@ -1,5 +1,5 @@
 // DESIGN.md 7장 '땅 바꾸기'. 원래 지도는 바꾸지 않고, 바꾼 칸(terrainEdits)만 덮어쓴 지도를 만든다.
-import { MAP_HEIGHT, MAP_WIDTH, type CellKind } from "@/lib/map";
+import type { CellKind } from "@/lib/map";
 import type { Landuse, PlacedFacility, ResidentHome } from "@/lib/rules";
 
 export type ClearableKind = "F" | "M";
@@ -25,12 +25,11 @@ export function isClearable(kind: CellKind | undefined): kind is ClearableKind {
   return kind === "F" || kind === "M";
 }
 
+// 칸이 지도 안인지는 grid를 읽는 쪽이 본다(지도 크기는 지형마다 다르다).
 function parseKey(key: string): [number, number] | null {
-  const m = /^(\d+),(\d+)$/.exec(key);
+  const m = /^(\d{1,2}),(\d{1,2})$/.exec(key);
   if (!m) return null;
-  const x = Number(m[1]);
-  const y = Number(m[2]);
-  return x < MAP_WIDTH && y < MAP_HEIGHT ? [x, y] : null;
+  return [Number(m[1]), Number(m[2])];
 }
 
 // 고른 땅은 규칙 검사에서 평지(P)다. 원본 grid는 바꾸지 않고 새 배열을 돌려준다.
@@ -139,6 +138,7 @@ export function validateTerrainEdits(
     const pos = parseKey(key);
     if (!pos) return bad(CLEAR_BLOCKED.outside);
     const kind = grid[pos[1]]?.[pos[0]];
+    if (kind === undefined) return bad(CLEAR_BLOCKED.outside);
     if (!isClearable(kind)) return bad(CLEAR_BLOCKED.kind);
     const e = edit as Partial<TerrainEdit> | null;
     if (!e || typeof e !== "object" || e.from !== kind) return bad("바꾼 땅 기록이 올바르지 않아요.");

@@ -1,22 +1,22 @@
 // 3D 지도 편집에 쓰는 순수 함수: 칸 좌표 변환, 누르기/돌리기 구분, 카메라 제한, 문제 칸 모으기.
 // 그리는 코드(components/map/Map3D.tsx)와 분리해 테스트한다. 칸 (0,0)은 북서쪽, y가 커지면 남쪽(+z).
-import { MAP_HEIGHT, MAP_WIDTH } from "@/lib/map";
+import { inSize, type MapSize } from "@/lib/map";
 import { checkAll, type Cell, type ResidentHome, type RuleInput } from "@/lib/rules";
 
-export function inMapCell(x: number, y: number): boolean {
-  return Number.isInteger(x) && Number.isInteger(y) && x >= 0 && x < MAP_WIDTH && y >= 0 && y < MAP_HEIGHT;
+export function inMapCell(size: MapSize, x: number, y: number): boolean {
+  return inSize(size, x, y);
 }
 
 // 칸 (x, y)의 가운데 월드 좌표 [x, z]. 지도 전체가 원점을 가운데로 놓인다.
-export function cellCenter(x: number, y: number): [number, number] {
-  return [x - MAP_WIDTH / 2 + 0.5, y - MAP_HEIGHT / 2 + 0.5];
+export function cellCenter(size: MapSize, x: number, y: number): [number, number] {
+  return [x - size.width / 2 + 0.5, y - size.height / 2 + 0.5];
 }
 
 // 월드 좌표를 칸으로. 지도 밖이면 null.
-export function worldToCell(wx: number, wz: number): Cell | null {
-  const x = Math.floor(wx + MAP_WIDTH / 2);
-  const y = Math.floor(wz + MAP_HEIGHT / 2);
-  return inMapCell(x, y) ? { x, y } : null;
+export function worldToCell(size: MapSize, wx: number, wz: number): Cell | null {
+  const x = Math.floor(wx + size.width / 2);
+  const y = Math.floor(wz + size.height / 2);
+  return inMapCell(size, x, y) ? { x, y } : null;
 }
 
 export type PointerSample = { x: number; y: number; t: number };
@@ -36,9 +36,9 @@ export const MIN_DISTANCE = 4;
 export const MAX_DISTANCE = 40;
 
 // 돌리는 중심(target)을 지도 안쪽으로 가둔다.
-export function clampTarget(x: number, z: number): [number, number] {
-  const hx = MAP_WIDTH / 2;
-  const hz = MAP_HEIGHT / 2;
+export function clampTarget(size: MapSize, x: number, z: number): [number, number] {
+  const hx = size.width / 2;
+  const hz = size.height / 2;
   return [Math.min(hx, Math.max(-hx, x)), Math.min(hz, Math.max(-hz, z))];
 }
 

@@ -1,6 +1,8 @@
 // POST /api/group/submit: 지금 열린 단계의 장면을 저장한다. 같은 단계를 다시 제출하면 덮어쓴다.
 import { db } from "@/lib/db";
 import { jsonError, requireStudent } from "@/lib/serverAuth";
+import { mapSize } from "@/lib/map";
+import type { TerrainId } from "@/data/terrains";
 import { canWriteStage } from "@/lib/sync";
 import { canSubmitSurvey, surveyStepOf } from "@/lib/survey";
 
@@ -24,7 +26,7 @@ export async function POST(request: Request) {
   }
   if (body.stage === 1) {
     const sent = (body.state as Record<string, unknown>).centralProblem;
-    const survey = canSubmitSurvey(surveyStepOf(group), sent ?? group.state?.centralProblem);
+    const survey = canSubmitSurvey(surveyStepOf(group), sent ?? group.state?.centralProblem, mapSize(group.terrain_id as TerrainId));
     if (!survey.ok) return jsonError(422, survey.message);
   }
   const { error } = await db()

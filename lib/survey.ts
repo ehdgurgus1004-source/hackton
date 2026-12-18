@@ -1,7 +1,7 @@
 // DESIGN.md 14장 1-0. 사회 1차시 주민 조사의 순수 함수. 서버 라우트가 부르고 화면도 같은 규칙을 읽는다.
 import type { ProblemType } from "@/data/seeds";
 import type { TerrainId } from "@/data/terrains";
-import { MAP_HEIGHT, MAP_WIDTH, getTerrainGrid } from "@/lib/map";
+import { MAX_MAP_HEIGHT, MAX_MAP_WIDTH, getTerrainGrid, gridSize, inSize, type MapSize } from "@/lib/map";
 import { PROBLEM_TYPES } from "@/lib/social";
 import { getResidents, RESIDENT_BY_ID } from "@/data/residents";
 import { getSurveyResidents, SURVEY_LIMITS, SURVEY_MEMO_CHOICES } from "@/data/survey";
@@ -27,6 +27,43 @@ export function nextSurveyStep(step: number, action: SurveyAction): number {
   if (action === "next") return step >= 1 && step <= 5 ? step + 1 : step;
   if (action === "prev") return step >= 2 && step <= 6 ? step - 1 : step;
   return step;
+}
+
+// 시연용(4분 시연): 1모둠 학생만 교과(단계) 안의 survey_step을 이전/다음으로 넘긴다. 교과 자체는 교사만 넘긴다.
+// 0에서 다음은 조사 시작(1)이다. 범위 밖이면 거절한다.
+export const DEMO_GROUP_NUMBER = 1;
+export type DemoStepAction = "next" | "prev";
+export type DemoStepCheck = { ok: true; step: number } | { ok: false; status: 400 | 403 | 409; message: string };
+
+export function demoSurveyStep(input: { groupNumber: number; openStage: number; readOnly?: boolean; step: number; action: unknown }): DemoStepCheck {
+  if (input.groupNumber !== DEMO_GROUP_NUMBER) return { ok: false, status: 403, message: "이 단추는 1모둠만 쓸 수 있어요." };
+  if (input.action !== "next" && input.action !== "prev") return { ok: false, status: 400, message: "누른 단추를 확인해 주세요." };
+  if (input.readOnly) return { ok: false, status: 403, message: "이 모둠은 읽기만 할 수 있어요." };
+  if (input.openStage !== 1) return { ok: false, status: 409, message: "지금은 이 교과에서 넘길 단계가 없어요." };
+  const next = input.action === "next" && input.step === 0 ? 1 : nextSurveyStep(input.step, input.action);
+  if (next === input.step) return { ok: false, status: 409, message: "더 넘길 수 없어요." };
+  return { ok: true, step: next };
+}
+
+// 시연용: 가정(2단계)·기술(3단계)이 열렸을 때 1모둠은 그 교과 활동의 전/후 장면을 오간다.
+// 전 = 이전 교과가 끝난 예시 장면, 후 = 이 교과가 끝난 예시 장면.
+export type DemoSceneLevel = "social" | "home" | "tech";
+export type DemoSceneCheck = { ok: true; level: DemoSceneLevel; after: boolean } | { ok: false; status: 400 | 403 | 409; message: string };
+
+export function demoSceneStep(input: { groupNumber: number; openStage: number; readOnly?: boolean; after: boolean; action: unknown }): DemoSceneCheck {
+  if (input.groupNumber !== DEMO_GROUP_NUMBER) return { ok: false, status: 403, message: "이 단추는 1모둠만 쓸 수 있어요." };
+  if (input.action !== "next" && input.action !== "prev") return { ok: false, status: 400, message: "누른 단추를 확인해 주세요." };
+  if (input.readOnly) return { ok: false, status: 403, message: "이 모둠은 읽기만 할 수 있어요." };
+  if (input.openStage !== 2 && input.openStage !== 3) return { ok: false, status: 409, message: "지금은 이 교과에서 넘길 단계가 없어요." };
+  const wantAfter = input.action === "next";
+  if (wantAfter === input.after) return { ok: false, status: 409, message: "더 넘길 수 없어요." };
+  const level: DemoSceneLevel = input.openStage === 2 ? (wantAfter ? "home" : "social") : wantAfter ? "tech" : "home";
+  return { ok: true, level, after: wantAfter };
+}
+
+// 지금 장면이 활동 후인지. 가정은 부탁 수첩에 부탁이 있으면, 기술은 시설이 하나라도 있으면 후다.
+export function isSceneAfter(openStage: number, counts: { requests: number; facilities: number }): boolean {
+  return openStage === 2 ? counts.requests > 0 : openStage === 3 ? counts.facilities > 0 : false;
 }
 
 // DB 행에서 survey_step을 읽는다. 열이 없거나 이상한 값이면 0(조사 안 함).
@@ -70,10 +107,11 @@ export function canMarkSurvey(input: MarkInput): MarkCheck {
   }
   if (input.op === "remove") return { ok: true };
 
-  if (!Number.isInteger(input.x) || !Number.isInteger(input.y) || input.x < 0 || input.x >= MAP_WIDTH || input.y < 0 || input.y >= MAP_HEIGHT) {
+  const grid = getTerrainGrid(input.terrainId);
+  if (!inSize(gridSize(grid), input.x, input.y)) {
     return { ok: false, reason: "range", message: "지도 안의 칸을 눌러 주세요." };
   }
-  const kind = getTerrainGrid(input.terrainId)[input.y]?.[input.x];
+  const kind = grid[input.y]?.[input.x];
   if (kind === "W" || kind === "L") return { ok: false, reason: "water", message: "물 위에는 점을 찍을 수 없어요." };
   if (typeof input.memo !== "string" || input.memo.length > SURVEY_LIMITS.memoMax) {
     return { ok: false, reason: "memo", message: `메모는 ${SURVEY_LIMITS.memoMax}자까지 쓸 수 있어요.` };
@@ -134,13 +172,14 @@ export function villagerSpot(terrainId: TerrainId, seat: number): { x: number; y
   if (home) return { x: home.x, y: home.y };
   const grid = getTerrainGrid(terrainId);
   const taken = new Set(getResidents(terrainId).map((r) => cellKey(r.home.x, r.home.y)));
-  let best = { x: Math.floor(MAP_WIDTH / 2), y: Math.floor(MAP_HEIGHT / 2) };
+  const size = gridSize(grid);
+  let best = { x: Math.floor(size.width / 2), y: Math.floor(size.height / 2) };
   let bestScore = Infinity;
-  for (let y = 0; y < MAP_HEIGHT; y++) {
-    for (let x = 0; x < MAP_WIDTH; x++) {
+  for (let y = 0; y < size.height; y++) {
+    for (let x = 0; x < size.width; x++) {
       const kind = grid[y][x];
       if (kind === "W" || kind === "L" || kind === "M" || kind === "F" || taken.has(cellKey(x, y))) continue;
-      const score = Math.abs(x - 7.5) + Math.abs(y - 5.5) + (kind === "P" ? 0 : 3);
+      const score = Math.abs(x - (size.width - 1) / 2) + Math.abs(y - (size.height - 1) / 2) + (kind === "P" ? 0 : 3);
       if (score < bestScore) {
         bestScore = score;
         best = { x, y };
@@ -168,27 +207,30 @@ export function tallyMarks(marks: Pick<SurveyMark, "residentNo" | "x" | "y">[]):
 
 export type CentralProblem = { type: ProblemType; reason: string; cells: string[] };
 
-function validCell(value: unknown): value is string {
+function validCell(value: unknown, size: MapSize): value is string {
   if (typeof value !== "string") return false;
   const m = /^(\d{1,2}),(\d{1,2})$/.exec(value);
-  return !!m && Number(m[1]) < MAP_WIDTH && Number(m[2]) < MAP_HEIGHT;
+  return !!m && Number(m[1]) < size.width && Number(m[2]) < size.height;
 }
 
+const ANY_MAP: MapSize = { width: MAX_MAP_WIDTH, height: MAX_MAP_HEIGHT };
+
 // 작성 중인 것도 받는다(유형만 있고 칸과 이유는 비어 있어도 된다). 다 채웠는지는 canSubmitSurvey가 본다.
-export function parseCentralProblem(value: unknown): CentralProblem | null {
+// size는 모둠 지도의 크기. 모르면 가장 큰 지도 안인지만 본다.
+export function parseCentralProblem(value: unknown, size: MapSize = ANY_MAP): CentralProblem | null {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
   const { type, reason, cells } = value as Record<string, unknown>;
   if (typeof type !== "string" || !PROBLEM_TYPES.includes(type as ProblemType)) return null;
   if (typeof reason !== "string" || reason.length > CENTRAL_REASON_MAX) return null;
-  if (!Array.isArray(cells) || cells.length > MAP_WIDTH * MAP_HEIGHT || !cells.every(validCell)) return null;
+  if (!Array.isArray(cells) || cells.length > size.width * size.height || !cells.every((c) => validCell(c, size))) return null;
   return { type: type as ProblemType, reason, cells: [...new Set(cells)] };
 }
 
 export type SubmitCheck = { ok: true } | { ok: false; message: string };
 
-export function canSubmitSurvey(step: number, centralProblem: unknown): SubmitCheck {
+export function canSubmitSurvey(step: number, centralProblem: unknown, size: MapSize = ANY_MAP): SubmitCheck {
   if (step !== 6) return { ok: true };
-  const parsed = parseCentralProblem(centralProblem);
+  const parsed = parseCentralProblem(centralProblem, size);
   if (!parsed || parsed.cells.length < 1 || !parsed.reason.trim()) return { ok: false, message: CENTRAL_REQUIRED_MESSAGE };
   return { ok: true };
 }

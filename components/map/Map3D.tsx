@@ -1,43 +1,43 @@
 "use client";
 
-// DESIGN.md 8장 3D 지도. 상자와 단순한 도형으로 세운 3D 지도. 모델 파일은 쓰지 않는다.
+// DESIGN.md 8장 3D 지도. 부드러운 높이맵 땅, 물결 치는 강, 나무 무리, 지붕이 있는 시설, 귀여운 주민 인형을 그린다. 모델 파일과 외부 그림은 쓰지 않는다.
 // 이 파일은 그리기와 칸 고르기(누르기)만 한다. editable이면 칸을 짧게 누를 때 onCellTap을 부르고,
 // 놓기/옮기기/규칙 검사는 부르는 쪽이 lib/placement.ts, lib/rules.ts로 한다. 배치는 props로만 받는다.
+// 지도 크기는 MAP_WIDTH/MAP_HEIGHT가 아니라 grid 배열(행 수, 첫 행 길이)에서 읽는다.
 import { OrbitControls } from "@react-three/drei";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
-import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import * as THREE from "three";
 import { FACILITY_BY_ID, type FacilityId } from "@/data/facilities";
 import type { Resident } from "@/data/residents";
 import type { TerrainId } from "@/data/terrains";
-import { LANDUSE_KINDS, getTerrainGrid, type CellKind } from "@/lib/map";
+import { LANDUSE_KINDS, getTerrainGrid } from "@/lib/map";
 import {
-  FLOOR_HEIGHT,
-  WINDOW_COLOR,
-  facilityModel,
-  terrainShapeAt,
-  villagerLook,
   VILLAGER_HEIGHT,
-  type BuildingModel,
-  type FlatKind,
+  buildHeightField,
+  cameraPosition,
+  cellCenterOf,
+  cellTop,
+  clampTargetTo,
+  distanceLimits,
+  facilityModel,
+  heightAt,
+  mapScale,
+  scatterDecor,
+  type CameraView,
 } from "@/lib/model3d";
-import {
-  MAX_DISTANCE,
-  MAX_POLAR_ANGLE,
-  MIN_DISTANCE,
-  cellCenter,
-  clampCameraY,
-  clampTarget,
-  isTap,
-  type PointerSample,
-} from "@/lib/mapEdit";
+import { MAX_POLAR_ANGLE, clampCameraY, isTap, type PointerSample } from "@/lib/mapEdit";
 import { cellKey, type Cell, type Landuse, type PlacedFacility, type TerrainEdits } from "@/lib/rules";
 import { registerCellResolver } from "@/components/map/cellPick";
+import { Building, FlatFacility, facilityTop } from "@/components/map/buildings3d";
+import { Clouds, DecorLayer, SKY_HORIZON, Sky, Terrain, Water } from "@/components/map/terrain3d";
+import VillagerFigure, { type Villager3D } from "@/components/map/villager3d";
+
+export type { Villager3D };
 
 export type CellTone = Cell & { tone: "ok" | "bad" };
 
 // 주민 조사: 땅에 서 있는 주민(active는 말을 걸어오는 주민)과 칸에 붙은 불편 스티커.
-export type Villager3D = { id: string; seat: number; name: string; x: number; y: number; active: boolean };
 export type Sticker3D = { id: string; x: number; y: number; emoji: string; text: string };
 
 export type Map3DProps = {
@@ -64,17 +64,6 @@ export type Map3DProps = {
   stickers?: Sticker3D[];
 };
 
-type CameraView = "start" | "top" | "south";
-
-const CAMERA: Record<CameraView, [number, number, number]> = {
-  start: [9, 11, 13],
-  top: [0, 20, 0.01],
-  south: [0, 6, 14],
-};
-
-const SKY = "#dcefff";
-const WALL_SIZE = 0.75;
-
 // "rgba(r, g, b, a)"를 three가 쓰는 색과 투명도로 나눈다.
 function parseRgba(css: string): { color: string; opacity: number } {
   const m = css.match(/rgba?\(([^)]+)\)/);
@@ -83,299 +72,11 @@ function parseRgba(css: string): { color: string; opacity: number } {
   return { color: `rgb(${r}, ${g}, ${b})`, opacity: Math.min(0.85, Number(a) + 0.2) };
 }
 
-function Lambert({ color, ...rest }: { color: string } & Partial<THREE.MeshLambertMaterialParameters>) {
-  return <meshLambertMaterial color={color} {...rest} />;
-}
-
-function Box({
-  size,
-  position,
-  color,
-  rotation,
-}: {
-  size: [number, number, number];
-  position: [number, number, number];
-  color: string;
-  rotation?: [number, number, number];
-}) {
-  return (
-    <mesh position={position} rotation={rotation} castShadow receiveShadow>
-      <boxGeometry args={size} />
-      <Lambert color={color} />
-    </mesh>
-  );
-}
-
-function SmallTree({ position, scale = 1 }: { position: [number, number, number]; scale?: number }) {
-  const [x, y, z] = position;
-  return (
-    <group position={[x, y, z]} scale={scale}>
-      <Box size={[0.05, 0.12, 0.05]} position={[0, 0.06, 0]} color="#7a5230" />
-      <Box size={[0.16, 0.16, 0.16]} position={[0, 0.2, 0]} color="#3f8a3a" />
-    </group>
-  );
-}
-
-// ---------- 지형 ----------
-
-function TerrainCell({ kind, x, y, cleared = false }: { kind: CellKind; x: number; y: number; cleared?: boolean }) {
-  const { height, color } = terrainShapeAt(kind, cleared);
-  const [cx, cz] = cellCenter(x, y);
-  if (cleared) {
-    return (
-      <group userData={{ cell: [x, y] }}>
-        <Box size={[1, height, 1]} position={[cx, height / 2, cz]} color={color} />
-      </group>
-    );
-  }
-  if (kind === "M") {
-    // 위가 좁은 사각뿔: 4각 원기둥을 45도 돌려 칸에 맞춘다.
-    return (
-      <mesh
-        position={[cx, height / 2, cz]}
-        rotation={[0, Math.PI / 4, 0]}
-        userData={{ cell: [x, y] }}
-        castShadow
-        receiveShadow
-      >
-        <cylinderGeometry args={[0.16, Math.SQRT1_2, height, 4]} />
-        <Lambert color={color} flatShading />
-      </mesh>
-    );
-  }
-  return (
-    <group userData={{ cell: [x, y] }}>
-      <Box size={[1, height, 1]} position={[cx, height / 2, cz]} color={color} />
-      {kind === "F" &&
-        (
-          [
-            [-0.22, -0.18, 0.5],
-            [0.2, -0.05, 0.6],
-            [-0.05, 0.24, 0.45],
-          ] as const
-        ).map(([dx, dz, h], i) => (
-          <mesh key={i} position={[cx + dx, height + h / 2, cz + dz]} castShadow>
-            <coneGeometry args={[0.17, h, 6]} />
-            <Lambert color="#2f5e2a" flatShading />
-          </mesh>
-        ))}
-    </group>
-  );
-}
-
-// ---------- 건물 ----------
-
-const GABLE_GEOMETRY = (() => {
-  const s = new THREE.Shape();
-  s.moveTo(-0.44, 0);
-  s.lineTo(0.44, 0);
-  s.lineTo(0, 0.34);
-  s.lineTo(-0.44, 0);
-  const g = new THREE.ExtrudeGeometry(s, { depth: 0.86, bevelEnabled: false });
-  g.translate(0, 0, -0.43);
-  return g;
-})();
-
-function Roof({ model, top }: { model: BuildingModel; top: number }) {
-  if (model.roof === "gable") {
-    return (
-      <mesh geometry={GABLE_GEOMETRY} position={[0, top, 0]} castShadow receiveShadow>
-        <Lambert color={model.roofColor} flatShading />
-      </mesh>
-    );
-  }
-  if (model.roof === "round") {
-    // 반원기둥: 위쪽 반만 남긴 원기둥을 눕힌다.
-    return (
-      <mesh position={[0, top, 0]} rotation={[0, 0, Math.PI / 2]} castShadow receiveShadow>
-        <cylinderGeometry args={[WALL_SIZE / 2 + 0.02, WALL_SIZE / 2 + 0.02, WALL_SIZE + 0.06, 16, 1, false, 0, Math.PI]} />
-        <Lambert color={model.roofColor} side={THREE.DoubleSide} />
-      </mesh>
-    );
-  }
-  // 평지붕: 얇은 판과 낮은 난간.
-  const half = WALL_SIZE / 2;
-  const rail = "#bdb6a3";
-  return (
-    <group position={[0, top, 0]}>
-      <Box size={[WALL_SIZE + 0.04, 0.05, WALL_SIZE + 0.04]} position={[0, 0.025, 0]} color={model.roofColor} />
-      <Box size={[WALL_SIZE + 0.04, 0.08, 0.04]} position={[0, 0.09, half]} color={rail} />
-      <Box size={[WALL_SIZE + 0.04, 0.08, 0.04]} position={[0, 0.09, -half]} color={rail} />
-      <Box size={[0.04, 0.08, WALL_SIZE + 0.04]} position={[half, 0.09, 0]} color={rail} />
-      <Box size={[0.04, 0.08, WALL_SIZE + 0.04]} position={[-half, 0.09, 0]} color={rail} />
-    </group>
-  );
-}
-
-// 벽 네 면에 층마다 창문 2개. 유리 벽은 층마다 흰(또는 지정한 색) 창틀 띠를 두른다.
-function Windows({ model }: { model: BuildingModel }) {
-  const half = WALL_SIZE / 2 + 0.006;
-  const items: ReactNode[] = [];
-  for (let f = 0; f < model.floors; f++) {
-    const cy = f * FLOOR_HEIGHT + FLOOR_HEIGHT * 0.55;
-    if (model.glass) {
-      const frame = model.detail?.kind === "frame" ? model.detail.color : "#ffffff";
-      items.push(
-        <Box
-          key={`frame-${f}`}
-          size={[WALL_SIZE + 0.02, 0.05, WALL_SIZE + 0.02]}
-          position={[0, (f + 1) * FLOOR_HEIGHT - 0.02, 0]}
-          color={frame}
-        />,
-      );
-      continue;
-    }
-    for (const dx of [-0.18, 0.18]) {
-      items.push(
-        <Box key={`s${f}${dx}`} size={[0.16, 0.2, 0.01]} position={[dx, cy, half]} color={WINDOW_COLOR} />,
-        <Box key={`n${f}${dx}`} size={[0.16, 0.2, 0.01]} position={[dx, cy, -half]} color={WINDOW_COLOR} />,
-        <Box key={`e${f}${dx}`} size={[0.01, 0.2, 0.16]} position={[half, cy, dx]} color={WINDOW_COLOR} />,
-        <Box key={`w${f}${dx}`} size={[0.01, 0.2, 0.16]} position={[-half, cy, dx]} color={WINDOW_COLOR} />,
-      );
-    }
-  }
-  return <>{items}</>;
-}
-
-function Building({ model }: { model: BuildingModel }) {
-  const height = model.floors * FLOOR_HEIGHT;
-  const front = WALL_SIZE / 2 + 0.01;
-  return (
-    <group>
-      <Box size={[WALL_SIZE, height, WALL_SIZE]} position={[0, height / 2, 0]} color={model.wall} />
-      <Windows model={model} />
-      {model.detail?.kind === "band" && (
-        <Box size={[WALL_SIZE + 0.02, 0.1, WALL_SIZE + 0.02]} position={[0, height - 0.08, 0]} color={model.detail.color} />
-      )}
-      {model.detail?.kind === "awning" && (
-        <Box
-          size={[WALL_SIZE * 0.9, 0.03, 0.18]}
-          position={[0, 0.42, front + 0.07]}
-          rotation={[0.35, 0, 0]}
-          color={model.detail.color}
-        />
-      )}
-      <Roof model={model} top={height} />
-    </group>
-  );
-}
-
-// ---------- 납작한 시설 ----------
-
-function WindTurbine() {
-  const blades = useRef<THREE.Group>(null);
-  useFrame((_, delta) => {
-    if (blades.current) blades.current.rotation.z += delta * 0.8;
-  });
-  return (
-    <group>
-      <Box size={[0.9, 0.03, 0.9]} position={[0, 0.015, 0]} color="#7fb069" />
-      <mesh position={[0, 0.75, 0]} castShadow>
-        <cylinderGeometry args={[0.03, 0.05, 1.5, 8]} />
-        <Lambert color="#ffffff" />
-      </mesh>
-      <group ref={blades} position={[0, 1.5, 0.07]}>
-        <mesh>
-          <sphereGeometry args={[0.06, 10, 10]} />
-          <Lambert color="#ffffff" />
-        </mesh>
-        {[0, 1, 2].map((i) => (
-          <group key={i} rotation={[0, 0, (i * Math.PI * 2) / 3]}>
-            <Box size={[0.06, 0.6, 0.02]} position={[0, 0.32, 0]} color="#f4f4f4" />
-          </group>
-        ))}
-      </group>
-    </group>
-  );
-}
-
-function FlatFacility({ shape }: { shape: FlatKind }) {
-  switch (shape) {
-    case "road":
-      return <Box size={[0.98, 0.04, 0.98]} position={[0, 0.02, 0]} color="#4a4a4a" />;
-    case "light":
-      return <Box size={[0.98, 0.04, 0.98]} position={[0, 0.02, 0]} color="#c9c6bd" />;
-    case "bike":
-      return (
-        <group>
-          <Box size={[0.98, 0.04, 0.98]} position={[0, 0.02, 0]} color="#c9c6bd" />
-          <Box size={[0.98, 0.045, 0.12]} position={[0, 0.025, 0]} color="#3fa34d" />
-        </group>
-      );
-    case "levee":
-      return <Box size={[0.98, 0.28, 0.5]} position={[0, 0.14, 0]} color="#a9553f" />;
-    case "pool":
-      return (
-        <group>
-          <Box size={[0.92, 0.08, 0.92]} position={[0, 0.04, 0]} color="#8f8f8f" />
-          <Box size={[0.72, 0.085, 0.72]} position={[0, 0.045, 0]} color="#2f6fd0" />
-        </group>
-      );
-    case "trees":
-      return (
-        <group>
-          <Box size={[0.94, 0.04, 0.94]} position={[0, 0.02, 0]} color="#7fb069" />
-          {(
-            [
-              [-0.25, -0.22],
-              [0.24, -0.2],
-              [-0.2, 0.24],
-              [0.22, 0.22],
-            ] as const
-          ).map(([dx, dz], i) => (
-            <SmallTree key={i} position={[dx, 0.04, dz]} />
-          ))}
-        </group>
-      );
-    case "dock":
-      return (
-        <group>
-          <Box size={[0.8, 0.05, 0.5]} position={[0, 0.08, 0]} color="#9a9a9a" />
-          <Box size={[0.06, 0.16, 0.06]} position={[-0.34, 0.03, 0.2]} color="#6b5a45" />
-          <Box size={[0.06, 0.16, 0.06]} position={[0.34, 0.03, 0.2]} color="#6b5a45" />
-        </group>
-      );
-    case "bus_stop":
-      return (
-        <group>
-          <Box size={[0.9, 0.04, 0.9]} position={[0, 0.02, 0]} color="#a9a9a9" />
-          <Box size={[0.04, 0.36, 0.04]} position={[-0.25, 0.2, -0.15]} color="#555555" />
-          <Box size={[0.04, 0.36, 0.04]} position={[0.25, 0.2, -0.15]} color="#555555" />
-          <Box size={[0.65, 0.04, 0.32]} position={[0, 0.39, -0.08]} color="#3f6fb8" />
-        </group>
-      );
-    case "solar":
-      return (
-        <group>
-          <Box size={[0.94, 0.04, 0.94]} position={[0, 0.02, 0]} color="#7fb069" />
-          {(
-            [
-              [-0.22, -0.2],
-              [0.22, -0.2],
-              [-0.22, 0.2],
-              [0.22, 0.2],
-            ] as const
-          ).map(([dx, dz], i) => (
-            <Box key={i} size={[0.36, 0.03, 0.3]} position={[dx, 0.16, dz]} rotation={[0.5, 0, 0]} color="#23305e" />
-          ))}
-        </group>
-      );
-    case "wind":
-      return <WindTurbine />;
-  }
-}
-
-// ---------- 시설, 주민, 덧칠 ----------
+// ---------- 이름표 ----------
 
 // 이름표: 시설과 주민 위에 emoji와 이름을 띄운다. 이름표마다 React 루트를 만드는 drei Html 대신,
 // 캔버스 위의 글자 층 하나에 그리고 매 장면마다 3D 위치를 화면 위치로 옮긴다. 늘 정면을 본다.
 type Label = { key: string; at: [number, number, number]; text: string; tone: "facility" | "resident" | "sticker" | "alert" };
-
-function facilityTop(type: string): number {
-  const model = facilityModel(type);
-  if (model.kind === "building") return model.floors * FLOOR_HEIGHT + (model.roof === "flat" ? 0.1 : 0.36);
-  return model.shape === "wind" ? 1.8 : 0.4;
-}
 
 function LabelProjector({ labels, refs }: { labels: Label[]; refs: { current: (HTMLSpanElement | null)[] } }) {
   const v = useMemo(() => new THREE.Vector3(), []);
@@ -424,11 +125,22 @@ function LabelLayer({ labels, refs }: { labels: Label[]; refs: { current: (HTMLS
   );
 }
 
-function FacilityOnMap({ facility, ground, selected }: { facility: PlacedFacility; ground: number; selected: boolean }) {
-  const [cx, cz] = cellCenter(facility.x, facility.y);
+// ---------- 시설, 주민 핀, 덧칠 ----------
+
+function FacilityOnMap({
+  facility,
+  center,
+  ground,
+  selected,
+}: {
+  facility: PlacedFacility;
+  center: [number, number];
+  ground: number;
+  selected: boolean;
+}) {
   const model = facilityModel(facility.type);
   return (
-    <group position={[cx, ground + (selected ? 0.12 : 0), cz]} userData={{ cell: [facility.x, facility.y] }}>
+    <group position={[center[0], ground + (selected ? 0.12 : 0), center[1]]} userData={{ cell: [facility.x, facility.y] }}>
       {model.kind === "building" ? <Building model={model} /> : <FlatFacility shape={model.shape} />}
     </group>
   );
@@ -437,79 +149,26 @@ function FacilityOnMap({ facility, ground, selected }: { facility: PlacedFacilit
 const PIN_COLORS = ["#e0605c", "#3f6fb8", "#d99a55", "#4f9a55"];
 const PIN_OFFSET = 0.3;
 
-// 단순한 사람 모양 주민. 말을 걸어오는 주민(active)은 폴짝 뛰고 발밑에 노란 고리가 생긴다.
-function VillagerFigure({ villager, ground }: { villager: Villager3D; ground: number }) {
-  const [cx, cz] = cellCenter(villager.x, villager.y);
-  const look = villagerLook(villager.seat);
-  const body = useRef<THREE.Group>(null);
-  useFrame(({ clock }) => {
-    if (body.current) body.current.position.y = villager.active ? Math.abs(Math.sin(clock.elapsedTime * 4)) * 0.12 : 0;
-  });
-  const h = VILLAGER_HEIGHT;
+function ResidentPin({ resident, center, ground, color }: { resident: Resident; center: [number, number]; ground: number; color: string }) {
   return (
-    <group position={[cx, ground, cz]} userData={{ cell: [villager.x, villager.y] }}>
-      {villager.active && (
-        <mesh position={[0, 0.02, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-          <ringGeometry args={[0.3, 0.42, 24]} />
-          <meshBasicMaterial color="#facc15" />
-        </mesh>
-      )}
-      <group ref={body}>
-        <mesh position={[-0.07, h * 0.15, 0]} castShadow>
-          <boxGeometry args={[0.1, h * 0.3, 0.12]} />
-          <Lambert color={look.pants} />
-        </mesh>
-        <mesh position={[0.07, h * 0.15, 0]} castShadow>
-          <boxGeometry args={[0.1, h * 0.3, 0.12]} />
-          <Lambert color={look.pants} />
-        </mesh>
-        <mesh position={[0, h * 0.45, 0]} castShadow>
-          <boxGeometry args={[0.3, h * 0.32, 0.18]} />
-          <Lambert color={look.shirt} />
-        </mesh>
-        <mesh position={[-0.2, h * 0.45, 0]} castShadow>
-          <boxGeometry args={[0.07, h * 0.28, 0.1]} />
-          <Lambert color={look.shirt} />
-        </mesh>
-        <mesh position={[0.2, h * 0.45, 0]} castShadow>
-          <boxGeometry args={[0.07, h * 0.28, 0.1]} />
-          <Lambert color={look.shirt} />
-        </mesh>
-        <mesh position={[0, h * 0.72, 0]} castShadow>
-          <sphereGeometry args={[0.15, 16, 16]} />
-          <Lambert color={look.skin} />
-        </mesh>
-        <mesh position={[0, h * 0.78, -0.03]} castShadow>
-          <sphereGeometry args={[0.155, 16, 16, 0, Math.PI * 2, 0, Math.PI * 0.55]} />
-          <Lambert color={look.hair} />
-        </mesh>
-      </group>
-    </group>
-  );
-}
-
-function ResidentPin({ resident, ground, color }: { resident: Resident; ground: number; color: string }) {
-  const [cx, cz] = cellCenter(resident.home.x, resident.home.y);
-  return (
-    <group position={[cx + PIN_OFFSET, ground, cz + PIN_OFFSET]} userData={{ cell: [resident.home.x, resident.home.y] }}>
+    <group position={[center[0] + PIN_OFFSET, ground, center[1] + PIN_OFFSET]} userData={{ cell: [resident.home.x, resident.home.y] }}>
       <mesh position={[0, 0.35, 0]} castShadow>
         <cylinderGeometry args={[0.025, 0.025, 0.7, 8]} />
-        <Lambert color="#333333" />
+        <meshLambertMaterial color="#333333" />
       </mesh>
       <mesh position={[0, 0.78, 0]} castShadow>
         <sphereGeometry args={[0.13, 16, 16]} />
-        <Lambert color={color} />
+        <meshLambertMaterial color={color} />
       </mesh>
     </group>
   );
 }
 
-function OverlayPlate({ x, y, top, color, opacity }: { x: number; y: number; top: number; color: string; opacity: number }) {
-  const [cx, cz] = cellCenter(x, y);
+function OverlayPlate({ center, top, color, opacity }: { center: [number, number]; top: number; color: string; opacity: number }) {
   return (
-    <mesh position={[cx, top + 0.012, cz]} rotation={[-Math.PI / 2, 0, 0]}>
+    <mesh position={[center[0], top + 0.03, center[1]]} rotation={[-Math.PI / 2, 0, 0]} renderOrder={5}>
       <planeGeometry args={[0.96, 0.96]} />
-      <meshBasicMaterial color={color} transparent opacity={opacity} depthWrite={false} />
+      <meshBasicMaterial color={color} transparent opacity={opacity} depthWrite={false} polygonOffset polygonOffsetFactor={-2} />
     </mesh>
   );
 }
@@ -517,22 +176,20 @@ function OverlayPlate({ x, y, top, color, opacity }: { x: number; y: number; top
 // 고른 칸, 놓을 수 있는지 보여 주는 칸, 놓기를 막은 칸의 표시: 칸 테두리 네 줄과 반투명 판.
 // 건물에 가려지지 않게 깊이를 무시하고 맨 위에 그린다.
 function CellFrame({
-  x,
-  y,
+  center,
   top,
   color,
   width = 0.07,
   plate = 0,
 }: {
-  x: number;
-  y: number;
+  center: [number, number];
   top: number;
   color: string;
   width?: number;
   plate?: number;
 }) {
-  const [cx, cz] = cellCenter(x, y);
-  const y0 = top + 0.03;
+  const [cx, cz] = center;
+  const y0 = top + 0.06;
   const half = 0.5 - width / 2;
   const bar = (key: string, size: [number, number, number], pos: [number, number, number]) => (
     <mesh key={key} position={pos} renderOrder={20}>
@@ -558,7 +215,10 @@ function CellFrame({
 
 // ---------- 칸 고르기: 짧게 누르면 고르기, 끌면 카메라 돌리기 ----------
 
+type CellOf = (p: THREE.Vector3) => Cell | null;
+
 // 화면 좌표 아래의 칸을 찾아 주고(광선), 짧게 눌렀을 때만 onTap을 부른다. 두 손가락(확대, 이동)은 무시한다.
+// 칸 정보는 물체의 userData.cell([x, y])이나, 땅 한 덩어리처럼 userData.cellOf(누른 점 → 칸)에서 읽는다.
 function CellPicker({
   pickRef,
   onTap,
@@ -589,6 +249,11 @@ function CellPicker({
         for (let o: THREE.Object3D | null = hit.object; o && o !== root; o = o.parent) {
           const c = o.userData.cell as [number, number] | undefined;
           if (c) return { x: c[0], y: c[1] };
+          const f = o.userData.cellOf as CellOf | undefined;
+          if (f) {
+            const cell = f(hit.point);
+            if (cell) return cell;
+          }
         }
       }
       return null;
@@ -646,11 +311,11 @@ function CellPicker({
 }
 
 // 돌리는 중심을 지도 안에 가두고 카메라가 땅 밑으로 내려가지 않게 한다.
-function CameraLimits() {
+function CameraLimits({ w, h }: { w: number; h: number }) {
   const controls = useThree((s) => s.controls) as unknown as { target: THREE.Vector3 } | null;
   useFrame(({ camera }) => {
     if (controls) {
-      const [tx, tz] = clampTarget(controls.target.x, controls.target.z);
+      const [tx, tz] = clampTargetTo(controls.target.x, controls.target.z, w, h);
       controls.target.set(tx, 0, tz);
     }
     camera.position.y = clampCameraY(camera.position.y);
@@ -660,14 +325,14 @@ function CameraLimits() {
 
 // ---------- 카메라 ----------
 
-function CameraRig({ view, nonce }: { view: CameraView; nonce: number }) {
+function CameraRig({ view, nonce, w, h }: { view: CameraView; nonce: number; w: number; h: number }) {
   const camera = useThree((s) => s.camera);
   const aspect = useThree((s) => s.size.width / Math.max(1, s.size.height));
   const controls = useThree((s) => s.controls) as unknown as { target: THREE.Vector3; update: () => void } | null;
   useEffect(() => {
     // 좁은 화면에서는 지도 전체가 들어오게 뒤로 물린다.
     const k = Math.max(1, 1.5 / aspect);
-    const [x, y, z] = CAMERA[view];
+    const [x, y, z] = cameraPosition(view, w, h);
     camera.position.set(x * k, y * k, z * k);
     if (controls) {
       controls.target.set(0, 0, 0);
@@ -677,7 +342,7 @@ function CameraRig({ view, nonce }: { view: CameraView; nonce: number }) {
     }
     // 창 크기가 바뀔 때는 학생이 돌려 둔 위치를 지킨다.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [view, nonce, camera, controls]);
+  }, [view, nonce, w, h, camera, controls]);
   return null;
 }
 
@@ -705,39 +370,52 @@ export default function Map3D({
   stickers = [],
 }: Map3DProps) {
   const grid = useMemo(() => getTerrainGrid(terrainId), [terrainId]);
+  const w = grid[0]?.length ?? 0;
+  const h = grid.length;
+  const span = mapScale(w, h);
+  const limits = distanceLimits(w, h);
   const clearedKey = terrainEdits ? Object.keys(terrainEdits).join("|") : "";
-  const cleared = useMemo(() => new Set(clearedKey ? clearedKey.split("|") : []), [clearedKey]);
-  const isCleared = (x: number, y: number) => cleared.has(cellKey(x, y)) && (grid[y]?.[x] === "F" || grid[y]?.[x] === "M");
+  // 3단계에서 고른 칸은 나무와 산 덩어리가 없는 낮은 흙빛 판이 된다.
+  const hf = useMemo(() => {
+    const cleared = new Set(clearedKey ? clearedKey.split("|") : []);
+    return buildHeightField(grid, (x, y) => cleared.has(cellKey(x, y)) && (grid[y][x] === "F" || grid[y][x] === "M"));
+  }, [grid, clearedKey]);
+
+  const facilityKey = facilities.map((f) => cellKey(f.x, f.y)).join("|");
+  const decor = useMemo(() => scatterDecor(hf, new Set(facilityKey ? facilityKey.split("|") : [])), [hf, facilityKey]);
+
   const [view, setView] = useState<{ view: CameraView; nonce: number }>({ view: "start", nonce: 0 });
   const [showLanduse, setShowLanduse] = useState(defaultShowLanduse);
   const [showProblems, setShowProblems] = useState(defaultShowProblems);
   const pickRef = useRef<THREE.Group>(null);
 
-  const groundAt = (x: number, y: number) => terrainShapeAt(grid[y][x], isCleared(x, y)).height;
+  const centerOf = (x: number, y: number) => cellCenterOf(x, y, w, h);
+  const topAt = (x: number, y: number) => (hf.kinds[y]?.[x] === undefined ? 0 : cellTop(hf, x, y));
+  const inMap = (c: { x: number; y: number }) => hf.kinds[c.y]?.[c.x] !== undefined;
   const facilityCells = new Set(facilities.map((f) => cellKey(f.x, f.y)));
-  const residentGround = (r: Resident) =>
-    terrainShapeAt(grid[r.home.y][r.home.x], isCleared(r.home.x, r.home.y)).height +
-    (facilityCells.has(cellKey(r.home.x, r.home.y)) ? 0.05 : 0);
+  const residentGround = (r: Resident) => topAt(r.home.x, r.home.y) + (facilityCells.has(cellKey(r.home.x, r.home.y)) ? 0.05 : 0);
   const selectedFacility = selectedFacilityId ? facilities.find((f) => f.id === selectedFacilityId) : undefined;
+  const groundAtWorld = useMemo(() => (wx: number, wz: number) => heightAt(hf, wx, wz), [hf]);
 
   const labelRefs = useRef<(HTMLSpanElement | null)[]>([]);
   const labels = useMemo<Label[]>(() => {
-    const ground = (x: number, y: number) => terrainShapeAt(grid[y][x], cleared.has(cellKey(x, y))).height;
+    const top = (x: number, y: number) => cellTop(hf, x, y);
+    const at = (x: number, y: number) => cellCenterOf(x, y, w, h);
     const out: Label[] = facilities.map((f) => {
-      const [cx, cz] = cellCenter(f.x, f.y);
+      const [cx, cz] = at(f.x, f.y);
       const info = FACILITY_BY_ID[f.type as FacilityId];
       return {
         key: `f-${f.id}`,
-        at: [cx, ground(f.x, f.y) + facilityTop(f.type) + 0.25, cz],
+        at: [cx, top(f.x, f.y) + facilityTop(f.type) + 0.25, cz],
         text: info ? `${info.emoji} ${info.name}` : "새 시설",
         tone: "facility",
       };
     });
     for (const r of residents) {
-      const [cx, cz] = cellCenter(r.home.x, r.home.y);
+      const [cx, cz] = at(r.home.x, r.home.y);
       out.push({
         key: `r-${r.id}`,
-        at: [cx + PIN_OFFSET, ground(r.home.x, r.home.y) + 1.05, cz + PIN_OFFSET],
+        at: [cx + PIN_OFFSET, top(r.home.x, r.home.y) + 1.05, cz + PIN_OFFSET],
         text: `🧑 ${r.name}${residentsWithQuestion?.has(r.id) ? " ❗" : ""}`,
         tone: "resident",
       });
@@ -747,20 +425,20 @@ export default function Map3D({
       const k = cellKey(s.x, s.y);
       const n = stackAt.get(k) ?? 0;
       stackAt.set(k, n + 1);
-      const [cx, cz] = cellCenter(s.x, s.y);
-      out.push({ key: `s-${s.id}`, at: [cx, ground(s.x, s.y) + 0.3 + n * 0.32, cz], text: `${s.emoji} ${s.text}`, tone: "sticker" });
+      const [cx, cz] = at(s.x, s.y);
+      out.push({ key: `s-${s.id}`, at: [cx, top(s.x, s.y) + 0.3 + n * 0.32, cz], text: `${s.emoji} ${s.text}`, tone: "sticker" });
     }
     for (const v of villagers) {
-      const [cx, cz] = cellCenter(v.x, v.y);
+      const [cx, cz] = at(v.x, v.y);
       out.push({
         key: `v-${v.id}`,
-        at: [cx, ground(v.x, v.y) + VILLAGER_HEIGHT + 0.45, cz],
+        at: [cx, top(v.x, v.y) + VILLAGER_HEIGHT + (v.active ? 0.7 : 0.3), cz],
         text: v.active ? `❗ ${v.name}` : v.name,
         tone: v.active ? "alert" : "resident",
       });
     }
     return out;
-  }, [facilities, residents, residentsWithQuestion, stickers, villagers, grid, cleared]);
+  }, [facilities, residents, residentsWithQuestion, stickers, villagers, hf, w, h]);
 
   function goTo(v: CameraView) {
     setView((prev) => ({ view: v, nonce: prev.nonce + 1 }));
@@ -769,12 +447,16 @@ export default function Map3D({
   const toggleClass = (on: boolean) =>
     `border-2 border-neutral-900 px-3 py-1.5 font-bold ${on ? "bg-neutral-900 text-white" : "bg-white text-neutral-900"}`;
 
+  const lightDist = 14 * span;
+  const shadowHalf = Math.hypot(w, h) / 2 + 1;
+
   return (
     <div className="relative h-full w-full">
       <Canvas
+        key={`${w}x${h}`}
         shadows="soft"
-        camera={{ position: CAMERA.start, fov: 45, near: 0.1, far: 200 }}
-        dpr={[1, 2]}
+        camera={{ position: cameraPosition("start", w, h), fov: 45, near: 0.1, far: 900 }}
+        dpr={[1, 1.75]}
         onCreated={({ gl }) => {
           gl.domElement.addEventListener("webglcontextlost", (e) => {
             e.preventDefault();
@@ -782,95 +464,95 @@ export default function Map3D({
           });
         }}
       >
-        <color attach="background" args={[SKY]} />
-        <ambientLight intensity={1.4} />
+        <color attach="background" args={[SKY_HORIZON]} />
+        <fog attach="fog" args={[SKY_HORIZON, 20 * span, 70 * span]} />
+        <hemisphereLight args={["#cfe6ff", "#8a7b5a", 0.9]} />
+        <ambientLight intensity={0.7} />
         <directionalLight
-          position={[-8, 14, 9]}
+          position={[-0.55 * lightDist, lightDist, 0.65 * lightDist]}
+          color="#fff2d6"
           intensity={2.2}
           castShadow
           shadow-mapSize={[2048, 2048]}
-          shadow-camera-left={-12}
-          shadow-camera-right={12}
-          shadow-camera-top={12}
-          shadow-camera-bottom={-12}
-          shadow-bias={-0.0005}
+          shadow-camera-left={-shadowHalf}
+          shadow-camera-right={shadowHalf}
+          shadow-camera-top={shadowHalf}
+          shadow-camera-bottom={-shadowHalf}
+          shadow-camera-near={1}
+          shadow-camera-far={lightDist * 3}
+          shadow-bias={-0.0004}
+          shadow-normalBias={0.03}
         />
+        <Sky />
+        <Clouds span={Math.max(w, h)} />
 
         <group ref={pickRef}>
-          {grid.map((row, y) =>
-            row.map((kind, x) => <TerrainCell key={cellKey(x, y)} kind={kind} x={x} y={y} cleared={isCleared(x, y)} />),
-          )}
+          <Terrain hf={hf} />
 
           {facilities.map((f) => (
-            <FacilityOnMap key={f.id} facility={f} ground={groundAt(f.x, f.y)} selected={f.id === selectedFacilityId} />
-          ))}
-
-          {residents.map((r, i) => (
-            <ResidentPin
-              key={r.id}
-              resident={r}
-              ground={residentGround(r)}
-              color={PIN_COLORS[i % PIN_COLORS.length]}
+            <FacilityOnMap
+              key={f.id}
+              facility={f}
+              center={centerOf(f.x, f.y)}
+              ground={topAt(f.x, f.y)}
+              selected={f.id === selectedFacilityId}
             />
           ))}
 
+          {residents.map((r, i) => (
+            <ResidentPin key={r.id} resident={r} center={centerOf(r.home.x, r.home.y)} ground={residentGround(r)} color={PIN_COLORS[i % PIN_COLORS.length]} />
+          ))}
+
           {villagers.map((v) => (
-            <VillagerFigure key={v.id} villager={v} ground={groundAt(v.x, v.y)} />
+            <VillagerFigure key={v.id} villager={v} center={centerOf(v.x, v.y)} ground={groundAtWorld} />
           ))}
         </group>
 
-        {stickers.map((s) => (
-          <OverlayPlate key={`st-${s.id}`} x={s.x} y={s.y} top={groundAt(s.x, s.y)} color="#facc15" opacity={0.55} />
+        <Water hf={hf} />
+        <DecorLayer decor={decor} />
+
+        {stickers.filter(inMap).map((s) => (
+          <OverlayPlate key={`st-${s.id}`} center={centerOf(s.x, s.y)} top={topAt(s.x, s.y)} color="#facc15" opacity={0.55} />
         ))}
 
         {showLanduse &&
           Object.entries(landuse).map(([key, kind]) => {
             const [x, y] = key.split(",").map(Number);
-            if (grid[y]?.[x] === undefined) return null;
+            if (!inMap({ x, y })) return null;
             const { color, opacity } = parseRgba(LANDUSE_KINDS[kind].color);
-            return <OverlayPlate key={`lu-${key}`} x={x} y={y} top={groundAt(x, y)} color={color} opacity={opacity} />;
+            return <OverlayPlate key={`lu-${key}`} center={centerOf(x, y)} top={topAt(x, y)} color={color} opacity={opacity} />;
           })}
 
         {showProblems &&
-          problemCells.map((c) => (
-            <OverlayPlate
-              key={`pb-${c.x},${c.y}`}
-              x={c.x}
-              y={c.y}
-              top={groundAt(c.x, c.y)}
-              color="#e11d1d"
-              opacity={0.6}
-            />
+          problemCells.filter(inMap).map((c) => (
+            <OverlayPlate key={`pb-${c.x},${c.y}`} center={centerOf(c.x, c.y)} top={topAt(c.x, c.y)} color="#e11d1d" opacity={0.6} />
           ))}
 
-        {selectedCell && grid[selectedCell.y]?.[selectedCell.x] !== undefined && (
-          <CellFrame x={selectedCell.x} y={selectedCell.y} top={groundAt(selectedCell.x, selectedCell.y)} color="#facc15" plate={0.3} />
+        {selectedCell && inMap(selectedCell) && (
+          <CellFrame center={centerOf(selectedCell.x, selectedCell.y)} top={topAt(selectedCell.x, selectedCell.y)} color="#facc15" plate={0.3} />
         )}
-        {selectedFacility && (
-          <CellFrame x={selectedFacility.x} y={selectedFacility.y} top={groundAt(selectedFacility.x, selectedFacility.y)} color="#facc15" width={0.12} />
+        {selectedFacility && inMap(selectedFacility) && (
+          <CellFrame center={centerOf(selectedFacility.x, selectedFacility.y)} top={topAt(selectedFacility.x, selectedFacility.y)} color="#facc15" width={0.12} />
         )}
-        {highlight && grid[highlight.y]?.[highlight.x] !== undefined && (
+        {highlight && inMap(highlight) && (
           <CellFrame
-            x={highlight.x}
-            y={highlight.y}
-            top={groundAt(highlight.x, highlight.y)}
+            center={centerOf(highlight.x, highlight.y)}
+            top={topAt(highlight.x, highlight.y)}
             color={highlight.tone === "ok" ? "#16a34a" : "#dc2626"}
             plate={0.4}
           />
         )}
-        {flash && grid[flash.y]?.[flash.x] !== undefined && (
-          <CellFrame x={flash.x} y={flash.y} top={groundAt(flash.x, flash.y)} color="#dc2626" width={0.14} plate={0.6} />
-        )}
+        {flash && inMap(flash) && <CellFrame center={centerOf(flash.x, flash.y)} top={topAt(flash.x, flash.y)} color="#dc2626" width={0.14} plate={0.6} />}
 
         <OrbitControls
           makeDefault
           enableDamping
-          minDistance={MIN_DISTANCE}
-          maxDistance={MAX_DISTANCE}
+          minDistance={limits.min}
+          maxDistance={limits.max}
           maxPolarAngle={MAX_POLAR_ANGLE}
         />
-        <CameraRig view={view.view} nonce={view.nonce} />
-        <CameraLimits />
+        <CameraRig view={view.view} nonce={view.nonce} w={w} h={h} />
+        <CameraLimits w={w} h={h} />
         <CellPicker pickRef={pickRef} onTap={onCellTap} onHover={onHoverCell} />
         <LabelProjector labels={labels} refs={labelRefs} />
       </Canvas>

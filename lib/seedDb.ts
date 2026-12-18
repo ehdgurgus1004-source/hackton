@@ -39,12 +39,14 @@ export async function findDemoGroup(client: SupabaseClient): Promise<{ id: strin
 }
 
 // 모둠 하나를 그 상태로 만든다. 모둠의 시설, 장면, 대화, 코멘트는 먼저 지운다.
+// keepOpenStage가 true면 교사가 연 교과(open_stage)는 그대로 둔다.
 export async function applyGroupSeed(
   client: SupabaseClient,
   groupId: string,
   terrainId: TerrainId,
   level: DemoLevel,
   readOnly: boolean,
+  keepOpenStage = false,
 ): Promise<void> {
   const seed = seedGroup(terrainId, level);
 
@@ -66,7 +68,13 @@ export async function applyGroupSeed(
   }
   const { error } = await client
     .from("groups")
-    .update({ state: seed.state, open_stage: seed.openStage, survey_step: 0, read_only: readOnly, updated_at: new Date().toISOString() })
+    .update({
+      state: seed.state,
+      ...(keepOpenStage ? {} : { open_stage: seed.openStage }),
+      survey_step: 0,
+      read_only: readOnly,
+      updated_at: new Date().toISOString(),
+    })
     .eq("id", groupId);
   if (error) fail("모둠 상태 바꾸기", error);
 }

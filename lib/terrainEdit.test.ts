@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { MAP_HEIGHT, MAP_WIDTH, type CellKind } from "@/lib/map";
+import type { CellKind } from "@/lib/map";
 import type { Landuse, PlacedFacility, ResidentHome } from "@/lib/rules";
 import { CLEAR_BLOCKED, MAX_CLEARED_CELLS, applyTerrainEdits, canClear, decideTerrainTap, remainingCells, terrainEditRows, validateTerrainEdits, withTerrainEdit, withoutTerrainEdit, type TerrainEdits } from "@/lib/terrainEdit";
 
 function makeGrid(patch: Record<string, CellKind> = {}): CellKind[][] {
-  return Array.from({ length: MAP_HEIGHT }, (_, y) =>
-    Array.from({ length: MAP_WIDTH }, (_, x) => patch[`${x},${y}`] ?? "P"),
+  return Array.from({ length: 12 }, (_, y) =>
+    Array.from({ length: 16 }, (_, x) => patch[`${x},${y}`] ?? "P"),
   );
 }
 

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { mapSize } from "@/lib/map";
 import { getResidents } from "@/data/residents";
 import { achievementSection, conversationRows, groupAlerts, groupStats, parseComment, reopenRecorder, surveyBoard } from "@/lib/teacher";
 
@@ -11,7 +12,7 @@ describe("parseComment", () => {
   });
   it("빈 글, 지도 밖 칸, 한쪽만 있는 좌표는 막는다", () => {
     expect(parseComment({ text: "  " })).toBeNull();
-    expect(parseComment({ text: "a", x: 16, y: 0 })).toBeNull();
+    expect(parseComment({ text: "a", x: 16, y: 0 }, mapSize("gimpo"))).toBeNull();
     expect(parseComment({ text: "a", x: 1 })).toBeNull();
     expect(parseComment({ text: "a".repeat(201) })).toBeNull();
   });

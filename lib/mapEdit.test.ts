@@ -1,8 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { MAP_HEIGHT, MAP_WIDTH, getTerrainGrid } from "@/lib/map";
+import { getTerrainGrid, mapSize } from "@/lib/map";
 import { clampCameraY, clampTarget, cellCenter, inMapCell, isTap, issueCells, worldToCell } from "@/lib/mapEdit";
 import { decideDrop, decideTap, planPlace, planRemove, previewPlace } from "@/lib/placement";
 import type { PlacedFacility } from "@/lib/rules";
+
+const SIZE = mapSize("gimpo");
+const BIG = mapSize("pyeongchang");
 
 describe("칸 좌표 변환", () => {
   it("칸 가운데를 월드 좌표로 바꿨다가 되돌린다", () => {
@@ -11,16 +14,20 @@ describe("칸 좌표 변환", () => {
       [15, 11],
       [7, 4],
     ]) {
-      const [wx, wz] = cellCenter(x, y);
-      expect(worldToCell(wx, wz)).toEqual({ x, y });
+      const [wx, wz] = cellCenter(SIZE, x, y);
+      expect(worldToCell(SIZE, wx, wz)).toEqual({ x, y });
     }
+    const [wx, wz] = cellCenter(BIG, 31, 23);
+    expect(worldToCell(BIG, wx, wz)).toEqual({ x: 31, y: 23 });
   });
 
   it("(0,0)은 북서쪽 모서리, 지도 밖은 null", () => {
-    expect(cellCenter(0, 0)).toEqual([-MAP_WIDTH / 2 + 0.5, -MAP_HEIGHT / 2 + 0.5]);
-    expect(worldToCell(-MAP_WIDTH / 2 - 0.01, 0)).toBeNull();
-    expect(worldToCell(0, MAP_HEIGHT / 2)).toBeNull();
-    expect(inMapCell(16, 0)).toBe(false);
+    expect(cellCenter(SIZE, 0, 0)).toEqual([-SIZE.width / 2 + 0.5, -SIZE.height / 2 + 0.5]);
+    expect(worldToCell(SIZE, -SIZE.width / 2 - 0.01, 0)).toBeNull();
+    expect(worldToCell(SIZE, 0, SIZE.height / 2)).toBeNull();
+    expect(inMapCell(SIZE, 16, 0)).toBe(false);
+    expect(inMapCell(BIG, 16, 0)).toBe(true);
+    expect(inMapCell(BIG, 32, 0)).toBe(false);
   });
 });
 
@@ -38,8 +45,8 @@ describe("누르기와 돌리기 구분", () => {
 
 describe("카메라 제한", () => {
   it("돌리는 중심은 지도 안에 머문다", () => {
-    expect(clampTarget(100, -100)).toEqual([MAP_WIDTH / 2, -MAP_HEIGHT / 2]);
-    expect(clampTarget(1, 2)).toEqual([1, 2]);
+    expect(clampTarget(SIZE, 100, -100)).toEqual([SIZE.width / 2, -SIZE.height / 2]);
+    expect(clampTarget(SIZE, 1, 2)).toEqual([1, 2]);
   });
   it("카메라는 땅 밑으로 가지 않는다", () => {
     expect(clampCameraY(-3)).toBeGreaterThan(0);

@@ -3,7 +3,9 @@
 import { RESIDENT_BY_ID } from "@/data/residents";
 import { getSurveyResidents } from "@/data/survey";
 import { exampleRequests } from "@/lib/examples";
-import { MAP_HEIGHT, MAP_WIDTH } from "@/lib/map";
+import { MAX_MAP_HEIGHT, MAX_MAP_WIDTH, inSize, type MapSize } from "@/lib/map";
+
+const ANY_MAP: MapSize = { width: MAX_MAP_WIDTH, height: MAX_MAP_HEIGHT };
 import { RECORDER_NAME, type RecorderStep, type RecorderTurn } from "@/lib/social";
 import { requestStatus, type NotebookRequest, type PlacedFacility, type ResidentHome } from "@/lib/rules";
 import { HAND_RAISE_COUNT } from "@/lib/stage3";
@@ -139,7 +141,7 @@ export function conversationRows(state: State): ConversationRow[] {
 export type CommentInput = { text: string; x: number | null; y: number | null };
 
 // 교사 코멘트 검사. 칸 없이 모둠 전체에 남길 수도 있다.
-export function parseComment(body: unknown): CommentInput | null {
+export function parseComment(body: unknown, size: MapSize = ANY_MAP): CommentInput | null {
   const { text, x, y } = obj<Record<string, unknown>>(body);
   if (typeof text !== "string") return null;
   const trimmed = text.trim();
@@ -148,7 +150,7 @@ export function parseComment(body: unknown): CommentInput | null {
     return x == null && y == null ? { text: trimmed, x: null, y: null } : null;
   }
   if (!Number.isInteger(x) || !Number.isInteger(y)) return null;
-  if ((x as number) < 0 || (x as number) >= MAP_WIDTH || (y as number) < 0 || (y as number) >= MAP_HEIGHT) return null;
+  if (!inSize(size, x as number, y as number)) return null;
   return { text: trimmed, x: x as number, y: y as number };
 }
 

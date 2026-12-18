@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import seedsJson from "@/data/prepared/seeds.json";
 import { getResidents } from "@/data/residents";
-import { getTerrainGrid } from "@/lib/map";
+import { getTerrainGrid, mapSize } from "@/lib/map";
 import { stripInterviewText, verdictSummary } from "@/lib/portfolio";
-import { checkAll, requestStatus } from "@/lib/rules";
+import { canPlace, checkAll, requestStatus } from "@/lib/rules";
 import { applyGroupSeed } from "@/lib/seedDb";
 import { LEVEL_OPEN_STAGE, seedFacilities, seedGroup, seedScenes } from "@/lib/seedState";
 import type { InterviewMessage } from "@/lib/store";
@@ -18,6 +18,20 @@ describe("예시 자료 장면", () => {
       const actual = seedFacilities(t).map((f) => `${f.type}:${f.x},${f.y}`).sort();
       expect(actual).toEqual(expected);
     }
+  });
+
+  it("평창은 32열 24행이고 왼쪽 위 16x12가 원래 좌표대로 있어 기존 시설 좌표가 놓일 수 있다", () => {
+    const grid = getTerrainGrid("pyeongchang");
+    expect(grid).toHaveLength(24);
+    expect(grid.every((row) => row.length === 32)).toBe(true);
+    expect(mapSize("pyeongchang")).toEqual({ width: 32, height: 24 });
+    for (const t of TERRAINS.filter((t) => t !== "pyeongchang")) expect(mapSize(t)).toEqual({ width: 16, height: 12 });
+    const residents = getResidents("pyeongchang");
+    const input = { grid, facilities: [], residents };
+    for (const f of seedFacilities("pyeongchang")) {
+      expect(canPlace(input, f.type, f.x, f.y).ok, `${f.type} (${f.x},${f.y})`).toBe(true);
+    }
+    for (const [x, y] of seedsJson.seeds.pyeongchang.problems.map((p) => [p.x, p.y])) expect(grid[y][x]).not.toBe("W");
   });
 
   it("시설 id는 모둠마다 겹치지 않고 64자 안이다", () => {
@@ -84,6 +98,22 @@ describe("시연 되돌리기", () => {
     expect(calls.some((c) => c.table === "placements" && c.op === "insert")).toBe(false);
     const group = calls.find((c) => c.table === "groups")?.arg as { open_stage: number; read_only: boolean };
     expect(group).toMatchObject({ open_stage: 2, read_only: false });
+  });
+
+  it("시연 단추: 교과를 그대로 두고 평창 장면만 바꾼다", async () => {
+    const calls: Call[] = [];
+    await applyGroupSeed(fakeClient(calls), "g1", "pyeongchang", "social", false, true);
+    const group = calls.find((c) => c.table === "groups")?.arg as Record<string, unknown>;
+    expect(group).not.toHaveProperty("open_stage");
+    expect(group.state).not.toHaveProperty("requests");
+    const snaps = calls.find((c) => c.table === "snapshots" && c.op === "insert")?.arg as { stage: number }[];
+    expect(snaps.map((s) => s.stage)).toEqual([1]);
+
+    const techCalls: Call[] = [];
+    await applyGroupSeed(fakeClient(techCalls), "g1", "pyeongchang", "tech", false, true);
+    const rows = techCalls.find((c) => c.table === "placements" && c.op === "insert")?.arg as unknown[];
+    expect(rows).toHaveLength(seedFacilities("pyeongchang").length);
+    expect(techCalls.find((c) => c.table === "groups")?.arg).not.toHaveProperty("open_stage");
   });
 
   it("기술 끝이면 시설이 placements에 들어간다", async () => {

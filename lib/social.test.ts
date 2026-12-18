@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { exampleLanduse } from "@/lib/examples";
-import { getTerrainGrid } from "@/lib/map";
+import { getTerrainGrid, mapSize } from "@/lib/map";
 import {
   evidenceText,
   isSingleQuestion,
@@ -54,7 +54,8 @@ describe("서버가 받는 자료 검사", () => {
     expect(parseProblems([{ x: 1, y: 1, type: "날씨", evidence: "a" }], true)).toBeNull();
     expect(parseProblems([{ x: 1, y: 1, type: "교통", evidence: " " }], true)).toBeNull();
     expect(parseProblems([], true)).toBeNull();
-    expect(parseProblems([{ x: 16, y: 1, type: "교통", evidence: "a" }], true)).toBeNull();
+    expect(parseProblems([{ x: 16, y: 1, type: "교통", evidence: "a" }], true, mapSize("gimpo"))).toBeNull();
+    expect(parseProblems([{ x: 16, y: 1, type: "교통", evidence: "a" }], true, mapSize("pyeongchang"))).toHaveLength(1);
     expect(parseProblems([{ type: "교통", evidence: "a" }], false)).toHaveLength(1);
   });
 

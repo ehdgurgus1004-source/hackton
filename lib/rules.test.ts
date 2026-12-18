@@ -2,7 +2,10 @@ import { describe, expect, it } from "vitest";
 import { getResidents } from "@/data/residents";
 import { TERRAIN_IDS } from "@/data/terrains";
 import { exampleRuleInput } from "@/lib/examples";
-import { MAP_HEIGHT, MAP_WIDTH, type CellKind } from "@/lib/map";
+import type { CellKind } from "@/lib/map";
+
+const MAP_WIDTH = 16;
+const MAP_HEIGHT = 12;
 import {
   FIXED_QUESTIONS,
   QUESTION_ORDER,

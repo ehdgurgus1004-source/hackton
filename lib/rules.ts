@@ -3,7 +3,7 @@
 import { CARE, NATURE_FRIENDLY, NUISANCE, RESIDENTIAL, type FacilityId } from "@/data/facilities";
 import ruleQuestions from "@/data/prepared/rule-questions.json";
 import type { LanduseKind } from "@/data/seeds";
-import { MAP_HEIGHT, MAP_WIDTH, type CellKind } from "@/lib/map";
+import { gridSize, inSize, type CellKind } from "@/lib/map";
 import type { ClearableKind, TerrainEdits } from "@/lib/terrainEdit";
 
 export {
@@ -83,17 +83,17 @@ export function cellKey(x: number, y: number): string {
   return `${x},${y}`;
 }
 
-function inMap(x: number, y: number): boolean {
-  return x >= 0 && x < MAP_WIDTH && y >= 0 && y < MAP_HEIGHT;
+function inMap(grid: CellKind[][], x: number, y: number): boolean {
+  return inSize(gridSize(grid), x, y);
 }
 
-function cellsWithin(center: Cell, radius: number): Cell[] {
+function cellsWithin(grid: CellKind[][], center: Cell, radius: number): Cell[] {
   const cells: Cell[] = [];
   for (let dy = -radius; dy <= radius; dy++) {
     for (let dx = -radius; dx <= radius; dx++) {
       const x = center.x + dx;
       const y = center.y + dy;
-      if (Math.abs(dx) + Math.abs(dy) <= radius && inMap(x, y)) cells.push({ x, y });
+      if (Math.abs(dx) + Math.abs(dy) <= radius && inMap(grid, x, y)) cells.push({ x, y });
     }
   }
   return cells;
@@ -112,7 +112,7 @@ export function canPlace(
   y: number,
   ignoreId?: string,
 ): PlaceCheck {
-  if (!inMap(x, y)) return { ok: false, reason: "outside", message: "지도 밖이에요" };
+  if (!inMap(input.grid, x, y)) return { ok: false, reason: "outside", message: "지도 밖이에요" };
   const kind = input.grid[y][x];
   if (kind === "L" || (kind === "R" && type !== "bridge") || (kind === "W" && type !== "dock")) {
     return { ok: false, reason: "water", message: "여기는 물이에요" };
@@ -156,7 +156,7 @@ export function checkTerrainRules(input: RuleInput): Issue[] {
   for (const f of facilities) {
     // T1: 돌봄 시설이 하천과 상하좌우로 맞닿고, 1칸 안에 제방이 없다.
     if (CARE.includes(f.type)) {
-      const touchesRiver = cellsWithin(f, 1).some((c) => cellDistance(c, f) === 1 && kindAt(c) === "R");
+      const touchesRiver = cellsWithin(grid, f, 1).some((c) => cellDistance(c, f) === 1 && kindAt(c) === "R");
       const hasLevee = facilitiesWithin(f, 1).some((o) => o.type === "levee");
       if (touchesRiver && !hasLevee) add("T1", f);
     }
@@ -168,7 +168,7 @@ export function checkTerrainRules(input: RuleInput): Issue[] {
     }
     // T7: 꺼리는 시설에서 2칸 안에 하천이나 석호가 있다.
     if (NUISANCE.includes(f.type)) {
-      if (cellsWithin(f, 2).some((c) => kindAt(c) === "R" || kindAt(c) === "L")) add("T7", f);
+      if (cellsWithin(grid, f, 2).some((c) => kindAt(c) === "R" || kindAt(c) === "L")) add("T7", f);
     }
     const here = kindAt(f);
     // T3: 갯벌·모래사장에 자연과 어울리는 시설과 선착장 말고 다른 것.
@@ -187,7 +187,7 @@ export function checkTerrainRules(input: RuleInput): Issue[] {
     const m = /^(\d+),(\d+)$/.exec(key);
     if (!m) continue;
     const cell = { x: Number(m[1]), y: Number(m[2]) };
-    if (!inMap(cell.x, cell.y)) continue;
+    if (!inMap(grid, cell.x, cell.y)) continue;
     const covered = facilitiesWithin(cell, 2).some(
       (o) => isNatureFriendly(o.type) || o.type === "retention_pond" || o.type === "reservoir",
     );
@@ -270,7 +270,7 @@ export function expandLanduse(
   for (const { kind, from, to } of ranges) {
     for (let y = Math.min(from[1], to[1]); y <= Math.max(from[1], to[1]); y++) {
       for (let x = Math.min(from[0], to[0]); x <= Math.max(from[0], to[0]); x++) {
-        if (!inMap(x, y)) continue;
+        if (!inMap(grid, x, y)) continue;
         const water = grid[y][x] === "R" || grid[y][x] === "L" || grid[y][x] === "W";
         if (water && kind !== "cons") continue;
         landuse[cellKey(x, y)] = kind;

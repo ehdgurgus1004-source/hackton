@@ -1,6 +1,8 @@
 // 1단계 사회(DESIGN.md 14장, 9장 kind 0)의 순수 함수. 서버 라우트와 학생 화면이 함께 쓴다.
 import type { LanduseKind, ProblemType } from "@/data/seeds";
-import { CELL_KINDS, LANDUSE_KINDS, LANDUSE_ORDER, MAP_HEIGHT, MAP_WIDTH, type CellKind } from "@/lib/map";
+import { CELL_KINDS, LANDUSE_KINDS, LANDUSE_ORDER, MAX_MAP_HEIGHT, MAX_MAP_WIDTH, gridSize, inSize, type CellKind, type MapSize } from "@/lib/map";
+
+const ANY_MAP: MapSize = { width: MAX_MAP_WIDTH, height: MAX_MAP_HEIGHT };
 import { cellKey, type Landuse } from "@/lib/rules";
 
 export type Problem = { id: string; x: number; y: number; type: ProblemType; evidence: string };
@@ -115,7 +117,8 @@ function countBy<T>(items: T[]): Map<T, number> {
 }
 
 // 서버가 받은 자료를 검사한다. 이상하면 null.
-export function parseProblems(value: unknown, needCells: boolean): Problem[] | null {
+// size는 모둠 지도의 크기. 모르면 가장 큰 지도 안인지만 본다.
+export function parseProblems(value: unknown, needCells: boolean, size: MapSize = ANY_MAP): Problem[] | null {
   if (!Array.isArray(value) || value.length === 0 || value.length > MAX_PROBLEMS) return null;
   const out: Problem[] = [];
   for (const item of value) {
@@ -126,7 +129,7 @@ export function parseProblems(value: unknown, needCells: boolean): Problem[] | n
     const cx = needCells ? x : 0;
     const cy = needCells ? y : 0;
     if (!Number.isInteger(cx) || !Number.isInteger(cy)) return null;
-    if ((cx as number) < 0 || (cx as number) >= MAP_WIDTH || (cy as number) < 0 || (cy as number) >= MAP_HEIGHT) return null;
+    if (!inSize(size, cx as number, cy as number)) return null;
     out.push({ id: String(out.length), x: cx as number, y: cy as number, type: type as ProblemType, evidence: evidence.trim() });
   }
   return out;
@@ -140,7 +143,7 @@ export function parseLanduse(value: unknown, grid: CellKind[][]): Landuse | null
     if (!m || !LANDUSE_ORDER.includes(kind as LanduseKind)) return null;
     const x = Number(m[1]);
     const y = Number(m[2]);
-    if (x >= MAP_WIDTH || y >= MAP_HEIGHT) return null;
+    if (!inSize(gridSize(grid), x, y)) return null;
     if (isWater(grid[y][x]) && kind !== "cons") continue;
     out[cellKey(x, y)] = kind as LanduseKind;
   }

@@ -9,16 +9,19 @@ import Map3DButton from "@/components/map/Map3DButton";
 import SocialStage from "@/components/stage1/SocialStage";
 import SurveyOverview from "@/components/stage1/SurveyOverview";
 import SurveyStage, { useSurveyData, type SurveyApi } from "@/components/stage1/SurveyStage";
-import TerrainPreview from "@/components/map/TerrainPreview";
 import TechStage from "@/components/stage3/TechStage";
 import { TERRAINS } from "@/data/terrains";
+import { DEMO_GROUP_NUMBER, demoSceneStep, demoSurveyStep } from "@/lib/survey";
 import { CELL_KINDS, CELL_KIND_ORDER } from "@/lib/map";
 import {
   clearStudentLogin,
   dismissSyncNotice,
   readOpenStage,
+  readSceneAfter,
   readStudentLogin,
   readSyncNotice,
+  readSurveyStep,
+  sendDemoStep,
   startGroupSync,
   subscribeStudentLogin,
   type StudentLogin,
@@ -49,6 +52,30 @@ function Stage1({ login, survey }: { login: StudentLogin; survey: SurveyApi }) {
     );
   }
   return <SocialStage login={login} survey={survey.step === 6 ? survey : undefined} />;
+}
+
+// 시연용(1모둠만): 교사가 교과(단계)를 열면, 그 안의 주민 조사 단계는 1모둠 학생이 이전/다음으로 넘긴다.
+function DemoStepButtons({ login, openStage }: { login: StudentLogin; openStage: number }) {
+  const getStep = useCallback(() => readSurveyStep(login), [login]);
+  const step = useSyncExternalStore(subscribeStudentLogin, getStep, () => 0);
+  const getAfter = useCallback(() => readSceneAfter(login), [login]);
+  const after = useSyncExternalStore(subscribeStudentLogin, getAfter, () => false);
+  const scene = openStage === 2 || openStage === 3;
+  const base = { groupNumber: login.groupNumber, openStage };
+  const canPrev = scene ? demoSceneStep({ ...base, after, action: "prev" }).ok : demoSurveyStep({ ...base, step, action: "prev" }).ok;
+  const canNext = scene ? demoSceneStep({ ...base, after, action: "next" }).ok : demoSurveyStep({ ...base, step, action: "next" }).ok;
+  const cls = "rounded-md border-2 border-neutral-400 px-3 py-1 hover:border-neutral-900 disabled:opacity-40 disabled:hover:border-neutral-400";
+  return (
+    <span className="flex items-center gap-2" aria-label="시연용 단계 넘기기">
+      <button type="button" className={cls} disabled={!canPrev} onClick={() => sendDemoStep(login, "prev")}>
+        ◀ 이전
+      </button>
+      {scene && <span className="font-bold text-neutral-900">{after ? "활동 후" : "활동 전"}</span>}
+      <button type="button" className={cls} disabled={!canNext} onClick={() => sendDemoStep(login, "next")}>
+        다음 ▶
+      </button>
+    </span>
+  );
 }
 
 export default function PlayScreen({ interviewResidents }: { interviewResidents: InterviewResidentView[] }) {
@@ -95,6 +122,7 @@ export default function PlayScreen({ interviewResidents }: { interviewResidents:
           <span className="rounded-md bg-neutral-900 px-3 py-1 text-lg font-bold text-white">
             {login.groupNumber}모둠
           </span>
+          {login.groupNumber === DEMO_GROUP_NUMBER && (openStage === 1 || openStage === 2 || openStage === 3) && <DemoStepButtons login={login} openStage={openStage} />}
           <span className="text-neutral-700">학급 {login.classCode}</span>
           <button
             type="button"
@@ -155,8 +183,6 @@ export default function PlayScreen({ interviewResidents }: { interviewResidents:
           </li>
         ))}
       </ul>
-
-      <TerrainPreview currentId={login.terrainId} />
     </div>
   );
 }
