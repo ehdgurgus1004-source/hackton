@@ -148,3 +148,10 @@ alter table public.requests enable row level security;
 alter table public.decisions enable row level security;
 alter table public.comments enable row level security;
 alter table public.proposals enable row level security;
+
+-- 서버(service_role)가 표를 읽고 쓸 수 있게 권한을 준다.
+grant usage on schema public to service_role;
+grant select, insert, update, delete on all tables in schema public to service_role;
+grant usage, select on all sequences in schema public to service_role;
+alter default privileges in schema public grant select, insert, update, delete on tables to service_role;
+alter default privileges in schema public grant usage, select on sequences to service_role;
