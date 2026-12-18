@@ -39,6 +39,8 @@ type FlatMapProps = {
   // 3단계에서 고른 땅. 없으면 원래 지도 그대로 그린다.
   terrainEdits?: TerrainEdits;
   surveyLayer?: SurveyLayer;
+  // 포트폴리오처럼 작게 줄여 그릴 때. 칸 크기에 맞춰 글자와 점을 줄이고 칸 밖으로 넘치지 않게 한다.
+  compact?: boolean;
 };
 
 // 평면 보기: 정사각형 칸. 지형은 색, 시설은 emoji. 그림 파일이 없어도 돌아간다.
@@ -60,6 +62,7 @@ function FlatMapView({
   problemCells = [],
   terrainEdits,
   surveyLayer,
+  compact,
 }: FlatMapProps) {
   // 부른 쪽이 매번 새 함수를 넘겨도 지도를 다시 그리지 않도록, 최신 함수는 ref로 부른다.
   const handlers = useRef({ onResidentClick, onFacilityPointerDown, onCellClick });
@@ -88,7 +91,13 @@ function FlatMapView({
       role="grid"
       aria-label="지도"
       className="grid w-full touch-none gap-px border-2 border-neutral-800 bg-neutral-800"
-      style={{ gridTemplateColumns: `repeat(${width}, minmax(0, 1fr))`, "--cs": 16 / width } as CSSProperties}
+      style={
+        {
+          gridTemplateColumns: `repeat(${width}, minmax(0, 1fr))`,
+          "--cs": 16 / width,
+          ...(compact ? { containerType: "inline-size" } : null),
+        } as CSSProperties
+      }
     >
       {grid.flatMap((row, y) =>
         row.map((kind, x) => {
@@ -121,13 +130,20 @@ function FlatMapView({
               title={label}
               aria-label={label}
               onClick={hasCellClick ? () => handlers.current.onCellClick?.(x, y) : undefined}
-              className="relative flex aspect-square items-center justify-center select-none text-[clamp(8px,calc(2.2vw*var(--cs)),26px)] leading-none"
-              style={{ backgroundColor: info.color }}
+              className={`relative flex aspect-square items-center justify-center select-none leading-none ${
+                compact ? "overflow-hidden" : "text-[clamp(8px,calc(2.2vw*var(--cs)),26px)]"
+              }`}
+              style={{
+                backgroundColor: info.color,
+                ...(compact ? { fontSize: `${(100 / width) * 0.75}cqw` } : null),
+              }}
             >
               {use && (
                 <span
                   aria-hidden
-                  className="pointer-events-none absolute inset-0 p-0.5 text-[9px] font-bold text-neutral-900/60"
+                  className={`pointer-events-none absolute inset-0 overflow-hidden font-bold text-neutral-900/60 ${
+                    compact ? "p-0 text-[0.7em]" : "p-0.5 text-[9px]"
+                  }`}
                   style={{ backgroundColor: LANDUSE_KINDS[use].color }}
                 >
                   {LANDUSE_KINDS[use].mark}
@@ -141,7 +157,7 @@ function FlatMapView({
                     e.stopPropagation();
                     handlers.current.onResidentClick?.(resident.id);
                   }}
-                  className="relative z-10 flex h-full w-full items-center justify-center rounded-sm bg-white/70 ring-2 ring-inset ring-neutral-900"
+                  className={`relative z-10 flex h-full w-full items-center justify-center rounded-sm bg-white/70 ring-inset ring-neutral-900 ${compact ? "ring-1" : "ring-2"}`}
                 >
                   <span aria-hidden>🧑</span>
                   {hasQuestion && (
@@ -166,9 +182,13 @@ function FlatMapView({
               {problem && (
                 <span
                   aria-hidden
-                  className="pointer-events-none absolute inset-0 z-10 flex items-start justify-end border-[3px] border-red-600"
+                  className={`pointer-events-none absolute inset-0 z-10 flex items-start justify-end border-red-600 ${compact ? "border" : "border-[3px]"}`}
                 >
-                  <span className="bg-red-600 px-0.5 text-[clamp(8px,1vw,11px)] font-bold leading-tight text-white">
+                  <span
+                    className={`bg-red-600 px-0.5 font-bold leading-tight text-white ${
+                      compact ? "text-[0.8em]" : "text-[clamp(8px,1vw,11px)]"
+                    }`}
+                  >
                     {problem.label}
                   </span>
                 </span>
@@ -181,9 +201,9 @@ function FlatMapView({
                       className="flex items-center justify-center rounded-full border border-white font-bold leading-none text-white"
                       style={{
                         backgroundColor: SURVEY_DOT_COLORS[n] ?? "#404040",
-                        width: "clamp(8px, calc(1.5vw * var(--cs)), 18px)",
-                        height: "clamp(8px, calc(1.5vw * var(--cs)), 18px)",
-                        fontSize: "clamp(6px, calc(1vw * var(--cs)), 11px)",
+                        width: compact ? "0.7em" : "clamp(8px, calc(1.5vw * var(--cs)), 18px)",
+                        height: compact ? "0.7em" : "clamp(8px, calc(1.5vw * var(--cs)), 18px)",
+                        fontSize: compact ? "0.5em" : "clamp(6px, calc(1vw * var(--cs)), 11px)",
                       }}
                     >
                       {n}
@@ -195,18 +215,24 @@ function FlatMapView({
                 <span
                   aria-hidden
                   className="pointer-events-none absolute inset-0 z-10 flex items-end justify-end border-neutral-900"
-                  style={{ borderStyle: "solid", borderWidth: Math.min(overlapCount, 4) * 1.5 }}
+                  style={{ borderStyle: "solid", borderWidth: compact ? Math.min(overlapCount, 3) : Math.min(overlapCount, 4) * 1.5 }}
                 >
-                  <span className="bg-neutral-900 px-0.5 text-[clamp(8px,1vw,11px)] font-bold leading-tight text-white">{overlapCount}</span>
+                  <span
+                    className={`bg-neutral-900 px-0.5 font-bold leading-tight text-white ${
+                      compact ? "text-[0.8em]" : "text-[clamp(8px,1vw,11px)]"
+                    }`}
+                  >
+                    {overlapCount}
+                  </span>
                 </span>
               )}
               {pickedCells.has(key) && (
-                <span aria-hidden className="pointer-events-none absolute inset-0 z-20 border-4 border-dashed border-yellow-400 bg-yellow-300/30" />
+                <span aria-hidden className={`pointer-events-none absolute inset-0 z-20 border-dashed border-yellow-400 bg-yellow-300/30 ${compact ? "border-2" : "border-4"}`} />
               )}
               {isHighlight && (
                 <span
                   aria-hidden
-                  className={`pointer-events-none absolute inset-0 z-20 border-4 ${
+                  className={`pointer-events-none absolute inset-0 z-20 ${compact ? "border-2" : "border-4"} ${
                     highlight.tone === "ok" ? "border-green-600 bg-green-400/40" : "border-red-600 bg-red-500/40"
                   }`}
                 />
@@ -216,7 +242,7 @@ function FlatMapView({
               )}
               {((selectedCell && selectedCell.x === x && selectedCell.y === y) ||
                 (facility && facility.id === selectedFacilityId)) && (
-                <span aria-hidden className="pointer-events-none absolute inset-0 z-20 border-4 border-yellow-400 bg-yellow-300/30" />
+                <span aria-hidden className={`pointer-events-none absolute inset-0 z-20 border-yellow-400 bg-yellow-300/30 ${compact ? "border-2" : "border-4"}`} />
               )}
             </div>
           );

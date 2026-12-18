@@ -13,8 +13,8 @@ create table if not exists public.survey_marks (
   group_id uuid not null references public.groups (id) on delete cascade,
   resident_no int not null check (resident_no between 1 and 4),
   seat int not null check (seat between 1 and 4),
-  x int not null check (x >= 0 and x < 16),
-  y int not null check (y >= 0 and y < 12),
+  x int not null check (x >= 0 and x < 32),
+  y int not null check (y >= 0 and y < 24),
   memo text not null default '' check (char_length(memo) <= 30),
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()

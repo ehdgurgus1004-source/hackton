@@ -59,8 +59,8 @@ function Step({ id, subject, title, note, map, children }: StepProps) {
   return (
     <>
       {subject && <h2 className="pf-subject mt-2 border-b-2 border-neutral-800 text-xl font-bold">{subject}</h2>}
-      <section id={id} className="pf-scene flex scroll-mt-4 flex-col gap-3 border-2 border-neutral-800 p-4 sm:flex-row">
-        <div className="pf-map w-full shrink-0 sm:w-[22rem]">{map}</div>
+      <section id={id} className="pf-scene flex scroll-mt-4 flex-col gap-3 border-2 border-neutral-800 p-4 lg:flex-row print:flex-row">
+        <div className="pf-map w-full max-w-md shrink-0 lg:w-[24rem]">{map}</div>
         <div className="flex min-w-0 flex-1 flex-col gap-2">
           <h3 className="text-lg font-bold">
             {title}
@@ -188,7 +188,7 @@ export default function PortfolioView({ teacherGroupId }: { teacherGroupId?: str
           subject="사회"
           title="① 주민 조사"
           note={sampleNote(sample.survey)}
-          map={<FlatMap terrainId={data.terrainId} surveyLayer={surveyLayer()} />}
+          map={<FlatMap compact terrainId={data.terrainId} surveyLayer={surveyLayer()} />}
         >
           <Block title="주민에게 들은 불편 (점 찍기)">
             <SurveyLegend terrainId={data.terrainId} />
@@ -204,9 +204,9 @@ export default function PortfolioView({ teacherGroupId }: { teacherGroupId?: str
         note={note(1, s1.fromNow) ?? sampleNote(sample.survey)}
         map={
           central ? (
-            <FlatMap terrainId={data.terrainId} surveyLayer={surveyLayer(central.cells)} />
+            <FlatMap compact terrainId={data.terrainId} surveyLayer={surveyLayer(central.cells)} />
           ) : (
-            <FlatMap terrainId={data.terrainId} problemCells={probCells} />
+            <FlatMap compact terrainId={data.terrainId} problemCells={probCells} />
           )
         }
       >
@@ -225,7 +225,7 @@ export default function PortfolioView({ teacherGroupId }: { teacherGroupId?: str
         id="pf-zones"
         title="③ 구역 배정"
         note={note(1, s1.fromNow)}
-        map={<FlatMap terrainId={data.terrainId} landuse={s1.state.landuse} problemCells={probCells} />}
+        map={<FlatMap compact terrainId={data.terrainId} landuse={s1.state.landuse} problemCells={probCells} />}
       >
         <LanduseSection landuse={s1.state.landuse} reason={s1.state.landuseReason} />
         <RecorderSection recorder={s1.state.recorder} only="map" />
@@ -236,7 +236,7 @@ export default function PortfolioView({ teacherGroupId }: { teacherGroupId?: str
         subject="가정"
         title="④ 부탁 수첩"
         note={note(2, s2.fromNow)}
-        map={<FlatMap terrainId={data.terrainId} landuse={s2.state.landuse} residents={residents} />}
+        map={<FlatMap compact terrainId={data.terrainId} landuse={s2.state.landuse} residents={residents} />}
       >
         <RequestsSection rows={rows2Plan} />
         <VerdictSection summary={verdictSummary(s2.state.interview)} />
@@ -246,7 +246,7 @@ export default function PortfolioView({ teacherGroupId }: { teacherGroupId?: str
         id="pf-homes"
         title="⑤ 집 짓기"
         note={note(2, s2.fromNow)}
-        map={<FlatMap terrainId={data.terrainId} landuse={s2.state.landuse} facilities={s2.facilities} residents={residents} />}
+        map={<FlatMap compact terrainId={data.terrainId} landuse={s2.state.landuse} facilities={s2.facilities} residents={residents} />}
       >
         <FacilitiesSection facilities={s2.facilities} />
         <RequestsSection rows={rows2} />
@@ -257,7 +257,7 @@ export default function PortfolioView({ teacherGroupId }: { teacherGroupId?: str
         subject="기술"
         title="⑥ 지형 제약"
         note={note(3, s3.fromNow)}
-        map={<FlatMap terrainId={data.terrainId} landuse={s3.state.landuse} facilities={homeFacilities} terrainEdits={s3.state.terrainEdits} />}
+        map={<FlatMap compact terrainId={data.terrainId} landuse={s3.state.landuse} facilities={homeFacilities} terrainEdits={s3.state.terrainEdits} />}
       >
         <ConstraintsSection lines={constraints} />
         <TerrainEditsSection rows={edits} />
@@ -268,7 +268,7 @@ export default function PortfolioView({ teacherGroupId }: { teacherGroupId?: str
         id="pf-city"
         title="⑦ 완성된 도시와 평가"
         note={note(3, s3.fromNow) ?? sampleNote(sample.evaluation)}
-        map={<FlatMap terrainId={data.terrainId} landuse={s3.state.landuse} facilities={s3.facilities} terrainEdits={s3.state.terrainEdits} />}
+        map={<FlatMap compact terrainId={data.terrainId} landuse={s3.state.landuse} facilities={s3.facilities} terrainEdits={s3.state.terrainEdits} />}
       >
         <FacilitiesSection facilities={s3.facilities} />
         <RequestsSection rows={rows3} withEvidence />
