@@ -31,6 +31,8 @@ import { cellKey, type Cell, type Landuse, type PlacedFacility, type TerrainEdit
 import { registerCellResolver } from "@/components/map/cellPick";
 import { Building, FlatFacility, facilityTop } from "@/components/map/buildings3d";
 import { Clouds, DecorLayer, SKY_HORIZON, Sky, Terrain, Water } from "@/components/map/terrain3d";
+import Walkers from "@/components/map/walkers3d";
+import { walkerCountFor } from "@/lib/walkers";
 import VillagerFigure, { type Villager3D } from "@/components/map/villager3d";
 
 export type { Villager3D };
@@ -62,6 +64,8 @@ export type Map3DProps = {
   terrainEdits?: TerrainEdits;
   villagers?: Villager3D[];
   stickers?: Sticker3D[];
+  // 말을 걸지 않는 행인 수. 없으면 건물·구역 수로 정하고(1모둠 평창만), 0이면 없앤다.
+  walkerCount?: number;
 };
 
 // "rgba(r, g, b, a)"를 three가 쓰는 색과 투명도로 나눈다.
@@ -368,6 +372,7 @@ export default function Map3D({
   terrainEdits,
   villagers = [],
   stickers = [],
+  walkerCount,
 }: Map3DProps) {
   const grid = useMemo(() => getTerrainGrid(terrainId), [terrainId]);
   const w = grid[0]?.length ?? 0;
@@ -383,6 +388,14 @@ export default function Map3D({
 
   const facilityKey = facilities.map((f) => cellKey(f.x, f.y)).join("|");
   const decor = useMemo(() => scatterDecor(hf, new Set(facilityKey ? facilityKey.split("|") : [])), [hf, facilityKey]);
+
+  const blockedKey = useMemo(
+    () => [facilityKey, ...residents.map((r) => cellKey(r.home.x, r.home.y))].join("|"),
+    [facilityKey, residents],
+  );
+  const walkerBlocked = useMemo(() => new Set(blockedKey.split("|").filter(Boolean)), [blockedKey]);
+  const zoneCells = Object.keys(landuse).length;
+  const walkers = walkerCount ?? (terrainId === "pyeongchang" ? walkerCountFor(facilities.length, zoneCells) : 0);
 
   const [view, setView] = useState<{ view: CameraView; nonce: number }>({ view: "start", nonce: 0 });
   const [showLanduse, setShowLanduse] = useState(defaultShowLanduse);
@@ -507,6 +520,8 @@ export default function Map3D({
             <VillagerFigure key={v.id} villager={v} center={centerOf(v.x, v.y)} ground={groundAtWorld} />
           ))}
         </group>
+
+        <Walkers hf={hf} blocked={walkerBlocked} count={walkers} ground={groundAtWorld} />
 
         <Water hf={hf} />
         <DecorLayer decor={decor} />
