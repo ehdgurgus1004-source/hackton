@@ -8,7 +8,7 @@ export type Evaluation = { needs: string; conditions: string; sustainability: st
 export const EMPTY_EVALUATION: Evaluation = { needs: "", conditions: "", sustainability: "", improvement: "" };
 export const EVALUATION_KEYS = ["needs", "conditions", "sustainability", "improvement"] as const;
 export const EVALUATION_MAX_LENGTH = 200;
-export const EVALUATION_MISSING_MESSAGE = "세 기준으로 마을을 평가하고, 고친 점을 한 줄 써 주세요.";
+export const EVALUATION_MISSING_MESSAGE = "'최종 검토하기'에서 세 기준으로 마을을 평가하고, 고친 점을 한 줄 써 주세요.";
 
 // 저장된 값이 없거나 모양이 달라도(예시 자료 등) 네 칸이 모두 글로 채워진 값을 돌려준다.
 export function normalizeEvaluation(value: unknown): Evaluation {

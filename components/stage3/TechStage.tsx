@@ -2,6 +2,7 @@
 
 import { useCallback, useMemo, useState, useSyncExternalStore } from "react";
 import DialogBox from "@/components/stage3/DialogBox";
+import EvaluationPanel from "@/components/stage3/EvaluationPanel";
 import FacilityPalette from "@/components/stage3/FacilityPalette";
 import NotebookPanel from "@/components/stage3/NotebookPanel";
 import ShowCityPanel from "@/components/stage3/ShowCityPanel";
@@ -17,9 +18,12 @@ import type { ClearableKind, TerrainEdits } from "@/lib/terrainEdit";
 import { TerrainReasonDialog, TerrainToolPanel } from "@/components/stage3/TerrainTool";
 import { afterChange, HAND_RAISE_TEXT, type PendingQuestion } from "@/lib/stage3";
 import { askResident } from "@/lib/residentFetch";
+import { getMapResidents } from "@/lib/survey";
 import {
   readGroupState,
   saveSnapshot,
+  sendDemoStep,
+  readDemoScene,
   subscribeGroupState,
   writeGroupState,
   type GroupState,
@@ -37,8 +41,14 @@ export default function TechStage({ login, aiResidentIds }: { login: StudentLogi
 
   const grid = useMemo(() => getTerrainGrid(login.terrainId), [login.terrainId]);
   const residents = useMemo(() => getResidents(login.terrainId), [login.terrainId]);
+  const mapResidents = useMemo(() => getMapResidents(login.terrainId), [login.terrainId]);
 
   const [openResident, setOpenResident] = useState<string | null>(null);
+  // 최종 검토 화면: 누른 장면 번호를 적어 두어, 시연에서 장면이 바뀌면 저절로 닫힌다.
+  const [reviewAt, setReviewAt] = useState<number | null>(null);
+  const getScene = useCallback(() => readDemoScene(login), [login]);
+  const demoScene = useSyncExternalStore(subscribeGroupState, getScene, () => 1);
+  const reviewing = reviewAt === demoScene || demoScene === 4;
   const [submitMessage, setSubmitMessage] = useState<string | null>(null);
   const [asking, setAsking] = useState<Set<string>>(() => new Set());
 
@@ -213,13 +223,29 @@ export default function TechStage({ login, aiResidentIds }: { login: StudentLogi
       return;
     }
     if (!state.reflection.trim()) {
-      setSubmitMessage("큰 물음에 대한 답을 써 주세요.");
+      setSubmitMessage("문제에 대한 답을 써 주세요.");
       return;
     }
     const submitted = { ...state, submittedAt: new Date().toISOString() };
     writeGroupState(login, submitted);
     saveSnapshot(login, 3, submitted);
     setSubmitMessage("제출했어요. 지금 지도가 장면 3으로 저장되었어요.");
+  }
+
+  if (reviewing) {
+    return (
+      <EvaluationPanel
+        state={state}
+        facts={facts}
+        onEvaluation={(key, text) =>
+          writeGroupState(login, { ...state, evaluation: { ...normalizeEvaluation(state.evaluation), [key]: text } })
+        }
+        onBack={() => {
+          setReviewAt(null);
+          if (demoScene === 4) sendDemoStep(login, "prev");
+        }}
+      />
+    );
   }
 
   return (
@@ -256,7 +282,7 @@ export default function TechStage({ login, aiResidentIds }: { login: StudentLogi
             facilities={state.facilities}
             landuse={state.landuse}
             terrainEdits={state.terrainEdits}
-            residents={residents}
+            residents={mapResidents}
             residentsWithQuestion={residentsWithQuestion}
             issueCells={issues}
             highlight={placement.highlight}
@@ -292,15 +318,12 @@ export default function TechStage({ login, aiResidentIds }: { login: StudentLogi
         <NotebookPanel
           state={state}
           residents={residents}
-          facts={facts}
           submitMessage={submitMessage}
           onSelfCheck={(requestId, evidence) =>
             writeGroupState(login, { ...state, selfCheck: { ...state.selfCheck, [requestId]: evidence } })
           }
-          onEvaluation={(key, text) =>
-            writeGroupState(login, { ...state, evaluation: { ...normalizeEvaluation(state.evaluation), [key]: text } })
-          }
           onReflection={(reflection) => writeGroupState(login, { ...state, reflection })}
+          onReview={() => setReviewAt(demoScene)}
           onSubmit={handleSubmit}
         />
       </div>
