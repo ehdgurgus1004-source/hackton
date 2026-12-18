@@ -907,21 +907,23 @@ AI가 질문을 만들 때 기준으로 삼는 자료를 `data/knowledge/` 폴�
 
 ### Copilot에 넣는 프롬프트
 
+`data/prepared/` 폴더에는 이 문서의 표(7장 고정 질문, 10장 주민, 11장 예시 자료, 6·8장 시설 그림과 3D 모양)를 JSON으로 옮긴 자료가 있다. Copilot은 표를 다시 옮겨 적지 않고 이 파일을 읽어 쓴다. 문서와 다르면 문서가 맞다.
+
 저장소에 문서 3개를 올린 뒤, 단계마다 아래 문장을 넣는다. 넣은 문장은 그대로 제출 목록이 되므로 고쳐 썼다면 고친 문장을 따로 적어 둔다.
 
 0. `docs/DESIGN.md와 docs/LESSON.md를 읽고, 무엇을 만드는 앱인지 다섯 줄로 요약해 줘. 그다음 DESIGN.md 15장의 0단계를 해 줘. Next.js App Router, TypeScript, Tailwind로 뼈대를 만들고 3장의 환경변수로 .env.example을 만들어 줘. .env.local이 .gitignore에 있는지 확인해 줘.`
 1. `DESIGN.md 15장의 1단계를 구현해 줘. 5장의 지도 4개와 6장의 시설 36개를 data 폴더에 자료로 넣고, 8장의 평면 보기로 지도를 그려 줘. 로그인은 4장의 / 화면대로 만들되 지금은 브라우저에만 저장해 줘.`
 1-2. `DESIGN.md 8장의 입체 보기를 구현해 줘. 좌표 식은 lib/iso.ts에 두고 단위 테스트를 붙여 줘. sprite 경로는 docs/asset-map.md의 표대로 data/terrains.ts와 data/facilities.ts에 채우고(public/assets 아래 iso-land, iso-city, iso-buildings, iso-derived), sprite가 없으면 마름모 바닥 위에 emoji를 세워 줘. 평면 보기와 입체 보기를 바꾸는 단추를 만들어 줘.`
-2. `DESIGN.md 15장의 2단계를 구현해 줘. 7장의 규칙을 lib/rules.ts에 순수 함수로 만들고 단위 테스트를 붙여 줘. 11장의 예시 자료가 T1, T3, T4, T5에 걸리지 않고 부탁이 모두 지켜지는지도 테스트해 줘. 그다음 14장의 3단계 화면을 만들어 줘. 지금은 주민이 7장의 고정 질문으로만 말하게 해 줘.`
-3. `DESIGN.md 15장의 3단계를 구현해 줘. lib/llm.ts와 lib/prompts.ts, /api/resident를 9장대로 만들고, 14장의 2단계 화면(대화창, 판정, 부탁으로 받기, 수첩)을 만들어 줘. 10장의 gimpo 주민 3명 자료는 data/prepared/residents.json을 그대로 읽어서 써 줘. data/knowledge의 파일은 10장 '지식 베이스'대로 lib/knowledge.ts에서 읽어 프롬프트에 끼워 넣어 줘. Gemini SDK 사용법은 공식 문서의 최신 예시를 따르고, 모델 이름은 환경변수에서만 읽어 줘.`
+2. `DESIGN.md 15장의 2단계를 구현해 줘. 7장의 규칙을 lib/rules.ts에 순수 함수로 만들고 단위 테스트를 붙여 줘. 11장의 예시 자료가 T1, T3, T4, T5에 걸리지 않고 부탁이 모두 지켜지는지도 테스트해 줘. 그다음 14장의 3단계 화면을 만들어 줘. 지금은 주민이 7장의 고정 질문으로만 말하게 해 줘. 7장의 고정 질문은 data/prepared/rule-questions.json을, 11장의 예시 자료는 data/prepared/seeds.json을 그대로 읽어서 써 줘. 문서의 표를 다시 옮겨 적지 말아 줘.`
+3. `DESIGN.md 15장의 3단계를 구현해 줘. lib/llm.ts와 lib/prompts.ts, /api/resident를 9장대로 만들고, 14장의 2단계 화면(대화창, 판정, 부탁으로 받기, 수첩)을 만들어 줘. 10장의 gimpo 주민 3명 자료는 data/prepared/residents.json을 그대로 읽어서 쓰고, LLM이 실패하면 fallbackAnswers에서 질문에 맞는 답을, 없으면 fallbackDefault를 보여 줘. data/knowledge의 파일은 10장 '지식 베이스'대로 lib/knowledge.ts에서 읽어 프롬프트에 끼워 넣어 줘. Gemini SDK 사용법은 공식 문서의 최신 예시를 따르고, 모델 이름은 환경변수에서만 읽어 줘.`
 4. `DESIGN.md 15장의 4단계를 구현해 줘. 9장의 kind 2와 kind 3을 붙이고, 8초 시간 초과와 오류 때 고정 문장으로 넘어가게 해 줘. GEMINI_API_KEY가 없을 때도 앱이 고정 문장으로 끝까지 돌아가는지 확인해 줘.`
 5. `DESIGN.md 14장의 1단계 사회 화면을 구현해 줘. AI는 9장 kind 0의 마을 기록원 되묻기 두 번만 부르고, 단추는 모둠마다 한 번씩만 눌리게 해 줘. 단계 탭으로 1, 2, 3단계를 오갈 수 있게 해 줘.`
 6. `DESIGN.md 13장대로 supabase/schema.sql과 서버 라우트를 만들고, lib/store.ts를 서버 저장으로 바꿔 줘. 브라우저에서 Supabase에 직접 닿지 않게 해 줘. 제출하면 장면이 저장되게 해 줘.`
 7. `DESIGN.md 12장의 교사 화면을 구현해 줘. 관찰판과 모둠 화면은 3초마다 다시 읽게 해 줘.`
-8. `DESIGN.md 14장의 포트폴리오와 11장의 예시 자료 심기, /examples, 시연 되돌리기를 구현해 줘. 11장의 좌표는 바꾸지 말아 줘.`
+8. `DESIGN.md 14장의 포트폴리오와 11장의 예시 자료 심기, /examples, 시연 되돌리기를 구현해 줘. 11장의 좌표는 바꾸지 말아 줘. 예시 자료는 data/prepared/seeds.json을 그대로 읽어서 심어 줘.`
 9. `DESIGN.md에서 아직 만들지 않은 것을 목록으로 보여 주고, 6장의 새 시설 제안, 9장의 발표 뒤 질문과 안전장치, 13장의 6개월 삭제를 차례로 구현해 줘.`
 
-10. `DESIGN.md 8장의 3D 둘러보기를 구현해 줘. three와 @react-three/fiber, @react-three/drei를 쓰고, 모델 파일 없이 상자와 단순한 도형으로 지형과 시설을 세우고, 8장의 model3d 표대로 벽 색과 지붕 모양을 넣어 줘. 보기 전용이고 OrbitControls로 돌려 보게 해 줘. next/dynamic으로 ssr을 끄고 오류 경계로 감싸서, 고장 나면 단추만 숨겨지게 해 줘. 다른 보기의 코드는 바꾸지 말아 줘.`
+10. `DESIGN.md 8장의 3D 둘러보기를 구현해 줘. three와 @react-three/fiber, @react-three/drei를 쓰고, 모델 파일 없이 상자와 단순한 도형으로 지형과 시설을 세우고, 8장의 model3d 표대로 벽 색과 지붕 모양을 넣어 줘. 보기 전용이고 OrbitControls로 돌려 보게 해 줘. next/dynamic으로 ssr을 끄고 오류 경계로 감싸서, 고장 나면 단추만 숨겨지게 해 줘. 다른 보기의 코드는 바꾸지 말아 줘. 시설과 지형의 3D 모양은 data/prepared/facilities-extra.json의 model3d, flat3d, terrains를 읽어서 써 줘.`
 
 단계가 끝날 때마다 넣는 확인 문장: `방금 만든 것이 DESIGN.md 1장의 원칙 8개를 어기는 곳이 있는지 코드를 읽고 알려 줘. 고치지는 말고 목록만 줘.`
 
