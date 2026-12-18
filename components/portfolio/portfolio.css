@@ -1,4 +1,4 @@
-/* 포트폴리오 인쇄용: 한 쪽에 모으고 단추와 메뉴는 숨긴다. 흑백으로 뽑아도 읽히게 글과 기호를 함께 쓴다. */
+/* 포트폴리오 인쇄용: 단계마다 칸 하나, 평면도와 글만 남긴다(3D와 AI에게 쓴 글, 단추와 메뉴는 숨긴다). 흑백으로 뽑아도 읽히게 글과 기호를 함께 쓴다. */
 @page {
   size: A4;
   margin: 10mm;
@@ -28,6 +28,11 @@
   .pf-map {
     width: 62mm !important;
     flex: none !important;
+  }
+
+  .pf-subject {
+    break-after: avoid;
+    font-size: 11pt;
   }
 
   .pf-block {

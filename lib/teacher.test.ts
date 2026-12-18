@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { mapSize } from "@/lib/map";
 import { getResidents } from "@/data/residents";
-import { achievementSection, conversationRows, groupAlerts, groupStats, parseComment, reopenRecorder, surveyBoard } from "@/lib/teacher";
+import { achievementSection, conversationRows, groupAlerts, groupStats, parseComment, reopenRecorder, surveyBoard, surveyTalkRows } from "@/lib/teacher";
 
 const turn = (question: string, askedAt: string) => ({ question, fallback: true, answer: "답", decision: "keep", askedAt });
 
@@ -60,6 +60,14 @@ describe("conversationRows", () => {
     });
     expect(rows.map((r) => r.stage)).toEqual([1, 1, 1, 1, 2, 3]);
     expect(rows[4]).toMatchObject({ reported: true, fallback: true });
+  });
+});
+
+describe("surveyTalkRows", () => {
+  it("직접 묻기 기록을 주민 이름과 함께 학생 글/주민 글로 바꾼다", () => {
+    const rows = surveyTalkRows({ surveyTalks: { "park-sunja": [{ role: "student", text: "요즘 어떠세요?" }, { role: "resident", text: "다리가 아파요." }] } }, "gimpo");
+    expect(rows.map((r) => [r.who, r.role, r.stage])).toEqual([["모둠 → 박순자", "student", 1], ["박순자", "resident", 1]]);
+    expect(surveyTalkRows({ surveyTalks: "엉터리" }, "gimpo")).toEqual([]);
   });
 });
 

@@ -9,6 +9,7 @@ const ANY_MAP: MapSize = { width: MAX_MAP_WIDTH, height: MAX_MAP_HEIGHT };
 import { RECORDER_NAME, type RecorderStep, type RecorderTurn } from "@/lib/social";
 import { requestStatus, type NotebookRequest, type PlacedFacility, type ResidentHome } from "@/lib/rules";
 import { HAND_RAISE_COUNT } from "@/lib/stage3";
+import { parseSurveyTalks } from "@/lib/surveyTalk";
 import type { TerrainId } from "@/data/terrains";
 
 export const MAX_COMMENT_LENGTH = 200;
@@ -136,6 +137,19 @@ export function conversationRows(state: State): ConversationRow[] {
     rows.push({ at: String(s.at ?? ""), who: `${residentName(s.residentId)} (보여 주기)`, role: "resident", stage: 3, text: String(s.text ?? ""), fallback: !!s.fallback, reported: false });
   }
   return rows.sort((a, b) => a.at.localeCompare(b.at));
+}
+
+// 1단계 주민 조사에서 '직접 묻기'로 주고받은 말. 저장된 것만 읽는다(주민마다 최근 40줄). 시각은 저장하지 않는다.
+export function surveyTalkRows(state: State, terrainId: TerrainId): ConversationRow[] {
+  const rows: ConversationRow[] = [];
+  const names = new Map(getSurveyResidents(terrainId).map((r) => [r.residentId, r.name]));
+  for (const [id, list] of Object.entries(parseSurveyTalks(state.surveyTalks) ?? {})) {
+    const name = names.get(id) ?? RESIDENT_BY_ID[id]?.name ?? "주민";
+    for (const t of list) {
+      rows.push({ at: "", who: t.role === "student" ? `모둠 → ${name}` : name, role: t.role, stage: 1, text: t.text, fallback: false, reported: false });
+    }
+  }
+  return rows;
 }
 
 export type CommentInput = { text: string; x: number | null; y: number | null };

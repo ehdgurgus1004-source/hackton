@@ -2,13 +2,19 @@
 import { FACILITY_BY_ID, HOME_STAGE_FACILITIES } from "@/data/facilities";
 import { RESIDENT_BY_ID, getResidents } from "@/data/residents";
 import type { TerrainId } from "@/data/terrains";
+import { evaluationFacts } from "@/lib/evaluation";
+import { getTerrainGrid } from "@/lib/map";
 import { requestStatus, type NotebookRequest, type PlacedFacility, type RequestStatus } from "@/lib/rules";
 import type { Problem } from "@/lib/social";
 import type { Decision, GroupState, InterviewMessage } from "@/lib/store";
 import { parseCentralProblem, type CentralProblem, type SurveyMark } from "@/lib/survey";
-import { terrainEditRows, type TerrainEditRow } from "@/lib/terrainEdit";
+import { applyTerrainEdits, terrainEditRows, type TerrainEditRow } from "@/lib/terrainEdit";
 
 export type PortfolioState = Partial<GroupState>;
+
+// 1모둠 시연에서 예시 자료로 채운 곳(lib/portfolioDemo.ts). 화면이 '예시 자료예요'를 작게 알리는 데 쓴다.
+export type SampleFlags = { survey: boolean; scenes: Record<1 | 2 | 3, boolean>; evaluation: boolean };
+export const NO_SAMPLE: SampleFlags = { survey: false, scenes: { 1: false, 2: false, 3: false }, evaluation: false };
 
 export const VERDICT_LABEL = { correct: "맞음", wrong: "틀림", unsure: "확인 필요" } as const;
 export const STATUS_LABEL: Record<RequestStatus, string> = { met: "지켜짐", pending: "아직", broken: "어긋남" };
@@ -110,6 +116,20 @@ export function surveyPortfolio(marks: SurveyMark[] | undefined, centralProblem:
 
 export function sceneTerrainEdits(state: PortfolioState | undefined): TerrainEditRow[] {
   return terrainEditRows(state?.terrainEdits);
+}
+
+// 땅의 조건(지형 규칙)에 걸린 시설을 쉬운 말 한 줄씩. 규칙 검사는 lib/rules.ts가 한다.
+export function terrainConstraintRows(terrainId: TerrainId, state: PortfolioState | undefined, facilities: PlacedFacility[]): string[] {
+  const edits = state?.terrainEdits ?? {};
+  const facts = evaluationFacts({
+    grid: applyTerrainEdits(getTerrainGrid(terrainId), edits),
+    terrainEdits: edits,
+    landuse: state?.landuse ?? {},
+    facilities,
+    requests: state?.requests ?? [],
+    residents: getResidents(terrainId),
+  });
+  return facts.conditions.items.map((i) => i.text);
 }
 
 // 장면 하나를 고른다. 제출한 장면이 있으면 그것을, 없으면 지금 상태를 쓴다(fromNow = 아직 제출 전).

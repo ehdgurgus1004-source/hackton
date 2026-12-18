@@ -93,8 +93,14 @@ const RECORDER_STEPS: { step: RecorderStep; label: string }[] = [
   { step: "map", label: "지도" },
 ];
 
-export function RecorderSection({ recorder }: { recorder: Partial<Record<RecorderStep, RecorderTurn>> | undefined }) {
-  const turns = RECORDER_STEPS.filter((s) => recorder?.[s.step]);
+export function RecorderSection({
+  recorder,
+  only,
+}: {
+  recorder: Partial<Record<RecorderStep, RecorderTurn>> | undefined;
+  only?: RecorderStep;
+}) {
+  const turns = RECORDER_STEPS.filter((s) => recorder?.[s.step] && (!only || s.step === only));
   return (
     <Block title={`${RECORDER_NAME}의 질문과 모둠의 답`}>
       {turns.length === 0 ? (
@@ -212,6 +218,22 @@ export function EvaluationSection({ evaluation }: { evaluation: unknown }) {
           <li>
             <strong>개선한 것</strong>: {e.improvement.trim() || "(쓰지 않았어요)"}
           </li>
+        </ul>
+      )}
+    </Block>
+  );
+}
+
+export function ConstraintsSection({ lines }: { lines: string[] }) {
+  return (
+    <Block title="땅의 조건 확인">
+      {lines.length === 0 ? (
+        <p className="text-sm">땅의 조건에 걸린 시설이 없어요.</p>
+      ) : (
+        <ul className="flex flex-col gap-0.5 text-sm">
+          {lines.map((l, i) => (
+            <li key={i}>▲ {l}</li>
+          ))}
         </ul>
       )}
     </Block>

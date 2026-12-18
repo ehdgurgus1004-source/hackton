@@ -301,6 +301,9 @@ export default function TeacherBoard() {
                     </Link>
                   </h2>
                   <span className="text-neutral-700">
+                    <Link href={`/teacher/group/${g.id}/portfolio`} className="mr-2 text-sm underline">
+                      포트폴리오
+                    </Link>
                     {TERRAINS[g.terrainId]?.name}
                     {g.mirrored && <span className="ml-2 text-xs text-neutral-500">(시연용 모습)</span>}
                   </span>

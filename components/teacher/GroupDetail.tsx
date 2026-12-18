@@ -187,6 +187,9 @@ export default function GroupDetail({ groupId }: { groupId: string }) {
           <h1 className="text-2xl font-bold">
             {group.number}모둠 · {terrain.name}
           </h1>
+          <Link href={`/teacher/group/${group.id}/portfolio`} className="mt-1 inline-block rounded-md border-2 border-neutral-900 px-3 py-1 text-sm font-bold hover:bg-neutral-100">
+            포트폴리오 보기 (3D · 평면도 · AI에 쓴 글)
+          </Link>
         </div>
         <p className="text-sm text-neutral-700">
           열린 단계: {STAGE_NAME[group.openStage] ?? "아직 안 열림"} · 마지막 활동 {timeLabel(group.lastActivity)}
