@@ -5,6 +5,7 @@ import { getResidents } from "@/data/residents";
 import { getTerrainGrid, type MapSize } from "@/lib/map";
 import { applyTerrainEdits, canPlace, type PlacedFacility, type TerrainEdits } from "@/lib/rules";
 import { parseCentralProblem } from "@/lib/survey";
+import { parseSurveyTalks } from "@/lib/surveyTalk";
 import { validateTerrainEdits } from "@/lib/terrainEdit";
 
 export type Stage = 1 | 2 | 3;
@@ -19,6 +20,7 @@ export const STATE_KEY_STAGE: Record<string, Stage> = {
   socialSubmittedAt: 1,
   landuse: 1,
   centralProblem: 1,
+  surveyTalks: 1,
   requests: 2,
   exampleNotebook: 2,
   interview: 2,
@@ -58,6 +60,9 @@ export function splitStatePatch(
 
 // 저장하기 전에 patch 안의 값을 검사한다. 지금은 terrainEdits(8칸 한도, 숲·산 칸만, 이유 필수)만 본다.
 export function checkStatePatchValues(terrainId: TerrainId, patch: Record<string, unknown>): { ok: true } | { ok: false; message: string } {
+  if (Object.hasOwn(patch, "surveyTalks") && !parseSurveyTalks(patch.surveyTalks)) {
+    return { ok: false, message: "대화 기록이 올바르지 않아요." };
+  }
   if (Object.hasOwn(patch, "terrainEdits")) {
     return validateTerrainEdits(getTerrainGrid(terrainId), getResidents(terrainId), patch.terrainEdits);
   }
@@ -67,7 +72,7 @@ export function checkStatePatchValues(terrainId: TerrainId, patch: Record<string
 // 주민 조사(14장 1-0) 중에는 1단계의 문제 찍기 키가 잠기고, 중심 문제는 종합 지도(5) 이후에만 받는다.
 export function checkSurveyStatePatch(surveyStep: number, patch: Record<string, unknown>, size?: MapSize): { ok: true } | { ok: false; message: string } {
   if (surveyStep >= 1 && surveyStep <= 4) {
-    const locked = Object.keys(patch).filter((k) => k !== "centralProblem" && STATE_KEY_STAGE[k] === 1);
+    const locked = Object.keys(patch).filter((k) => k !== "centralProblem" && k !== "surveyTalks" && STATE_KEY_STAGE[k] === 1);
     if (locked.length > 0) return { ok: false, message: "주민 조사 중에는 문제 찍기를 할 수 없어요." };
   }
   if (Object.hasOwn(patch, "centralProblem")) {

@@ -39,7 +39,7 @@ const STAGE_NAMES: Record<number, string> = {
 function Stage1({ login, survey }: { login: StudentLogin; survey: SurveyApi }) {
   if (survey.step === null) return <p className="p-8 text-center text-neutral-600">불러오는 중…</p>;
   if (survey.step >= 1 && survey.step <= 4) {
-    return <SurveyStage login={login} step={survey.step} marks={survey.marks} postMark={survey.postMark} />;
+    return <SurveyStage login={login} step={survey.step} marks={survey.marks} postMark={survey.postMark} talks={survey.talks} addTalk={survey.addTalk} />;
   }
   if (survey.step === 5) {
     return (

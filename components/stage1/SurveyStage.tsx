@@ -2,7 +2,8 @@
 
 // 사회 1차시 주민 조사 학생 화면(DESIGN.md 14장 1-0, survey_step 1~4).
 // 3D 마을에 주민이 서 있고, 교사가 넘기면 다음 주민이 말을 걸어온다. 학생이 단계를 넘기는 단추는 없다.
-// AI는 쓰지 않는다. 주민의 말은 고정 대사이고, 학생은 불편 스티커를 지도 칸에 붙인다. 옳고 그름은 따지지 않는다.
+// 대사를 다 들으면 질문 선택지와 직접 묻기가 열리고, 주고받은 말은 주민마다 대화 기록으로 남는다(선택지는 AI 없이 돌고, 직접 묻기만 서버가 AI로 답한다).
+// 학생은 불편 스티커를 지도 칸에 붙인다. 옳고 그름은 따지지 않는다.
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import FlatMap from "@/components/map/FlatMap";
 import type { Villager3D } from "@/components/map/Map3D";
@@ -12,8 +13,21 @@ import styles from "@/components/stage1/survey.module.css";
 import type { CentralProblemValue } from "@/components/stage1/SurveyOverview";
 import { getSurveyResidents, SURVEY_EXPRESSIONS, SURVEY_LIMITS, type SurveyResident } from "@/data/survey";
 import { getTerrainGrid } from "@/lib/map";
+import { askResident } from "@/lib/residentFetch";
 import type { StudentLogin } from "@/lib/store";
 import { applyPending, stickerOf, SURVEY_STICKERS, villagerSpot, type PendingMark, type SurveyMark, type SurveyMarkOp } from "@/lib/survey";
+import {
+  appendTalk,
+  closestAnswer,
+  getSurveyDialogue,
+  mergeTalks,
+  parseSurveyTalks,
+  SURVEY_ASK_MAX_LENGTH,
+  type DialogueChoice,
+  type ResidentDialogue,
+  type SurveyTalks,
+  type TalkEntry,
+} from "@/lib/surveyTalk";
 
 const POLL_MS = 3000;
 const TYPE_MS = 28;
@@ -22,6 +36,7 @@ export type SurveyData = {
   step: number | null;
   marks: SurveyMark[];
   centralProblem: CentralProblemValue | null;
+  talks: SurveyTalks;
 };
 
 type SendResult = { ok: true } | { ok: false; error: string };
@@ -29,6 +44,7 @@ type SendResult = { ok: true } | { ok: false; error: string };
 export type SurveyApi = SurveyData & {
   postMark: (body: Record<string, unknown>) => Promise<SendResult>;
   saveCentralProblem: (value: CentralProblemValue) => Promise<SendResult>;
+  addTalk: (residentId: string, entries: TalkEntry[]) => Promise<SendResult>;
 };
 
 type PendingEntry = PendingMark & { key: number; doneSeq: number | null };
@@ -37,25 +53,33 @@ type PendingEntry = PendingMark & { key: number; doneSeq: number | null };
 // 붙이기와 떼기는 먼저 화면에 보이고(낙관적 갱신), 서버가 거절하면 되돌린다.
 // 서버가 확인하기 전에 시작한 폴링 결과는 방금 한 일을 덮어쓰지 못한다.
 export function useSurveyData(enabled: boolean): SurveyApi {
-  const [data, setData] = useState<SurveyData>({ step: null, marks: [], centralProblem: null });
+  const [data, setData] = useState<SurveyData>({ step: null, marks: [], centralProblem: null, talks: {} });
+  const [localTalks, setLocalTalks] = useState<SurveyTalks>({});
   const [pending, setPending] = useState<PendingEntry[]>([]);
   const startSeq = useRef(0);
   const appliedSeq = useRef(0);
   const entryKey = useRef(0);
   const queue = useRef<Promise<unknown>>(Promise.resolve());
+  const talkQueue = useRef<Promise<unknown>>(Promise.resolve());
+  const latestTalks = useRef<SurveyTalks>({});
 
   const refresh = useCallback(async () => {
     const mySeq = ++startSeq.current;
     try {
       const res = await fetch("/api/group", { cache: "no-store" });
       if (!res.ok || mySeq < appliedSeq.current) return;
-      const body = (await res.json()) as { surveyStep?: number; surveyMarks?: SurveyMark[]; state?: { centralProblem?: CentralProblemValue } };
+      const body = (await res.json()) as {
+        surveyStep?: number;
+        surveyMarks?: SurveyMark[];
+        state?: { centralProblem?: CentralProblemValue; surveyTalks?: unknown };
+      };
       if (mySeq < appliedSeq.current) return;
       appliedSeq.current = mySeq;
       const next: SurveyData = {
         step: typeof body.surveyStep === "number" ? body.surveyStep : 0,
         marks: Array.isArray(body.surveyMarks) ? body.surveyMarks : [],
         centralProblem: body.state?.centralProblem ?? null,
+        talks: parseSurveyTalks(body.state?.surveyTalks) ?? {},
       };
       setData((cur) => (JSON.stringify(cur) === JSON.stringify(next) ? cur : next));
       setPending((p) => {
@@ -153,8 +177,26 @@ export function useSurveyData(enabled: boolean): SurveyApi {
   );
 
   const marks = useMemo(() => applyPending(data.marks, pending), [data.marks, pending]);
+  const talks = useMemo(() => mergeTalks(localTalks, data.talks), [localTalks, data.talks]);
 
-  return { ...data, marks, postMark, saveCentralProblem };
+  useEffect(() => {
+    latestTalks.current = talks;
+  }, [talks]);
+
+  // 주고받은 말은 먼저 화면에 남기고, 모둠 state의 surveyTalks로 차례로 저장한다(새 DB 표 없음).
+  const addTalk = useCallback(
+    (residentId: string, entries: TalkEntry[]): Promise<SendResult> => {
+      const next = { ...latestTalks.current, [residentId]: appendTalk(latestTalks.current[residentId] ?? [], ...entries) };
+      latestTalks.current = next;
+      setLocalTalks(next);
+      const result = talkQueue.current.then(() => send("/api/group/state", "PUT", { patch: { surveyTalks: latestTalks.current } }));
+      talkQueue.current = result.catch(() => undefined);
+      return result;
+    },
+    [send],
+  );
+
+  return { ...data, marks, talks, postMark, saveCentralProblem, addTalk };
 }
 
 // 내 자리(1~4번)는 이 기기에만 저장한다. 이름은 받지 않는다.
@@ -182,7 +224,9 @@ function newMarkId() {
   return `sm-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
 }
 
-export default function SurveyStage({ login, step, marks, postMark }: { login: StudentLogin; step: number; marks: SurveyMark[]; postMark: SurveyApi["postMark"] }) {
+type SceneProps = { login: StudentLogin; step: number; marks: SurveyMark[]; postMark: SurveyApi["postMark"]; talks: SurveyTalks; addTalk: SurveyApi["addTalk"] };
+
+export default function SurveyStage({ login, step, marks, postMark, talks, addTalk }: SceneProps) {
   const readSeat = useCallback(() => {
     const n = Number(window.localStorage.getItem(seatKey(login)));
     return n >= 1 && n <= 4 ? n : null;
@@ -207,12 +251,12 @@ export default function SurveyStage({ login, step, marks, postMark }: { login: S
     );
   }
 
-  return <SurveyScene key={step} login={login} step={step} seat={seat} marks={marks} postMark={postMark} />;
+  return <SurveyScene key={step} login={login} step={step} seat={seat} marks={marks} postMark={postMark} talks={talks} addTalk={addTalk} />;
 }
 
 type Tool = string | null; // 스티커 글자, "erase"(떼기), 또는 고르지 않음
 
-function SurveyScene({ login, step, seat, marks, postMark }: { login: StudentLogin; step: number; seat: number; marks: SurveyMark[]; postMark: SurveyApi["postMark"] }) {
+function SurveyScene({ login, step, seat, marks, postMark, talks, addTalk }: SceneProps & { seat: number }) {
   const residents = useMemo(() => getSurveyResidents(login.terrainId), [login.terrainId]);
   const resident = residents.find((r) => r.seat === step);
   const grid = useMemo(() => getTerrainGrid(login.terrainId), [login.terrainId]);
@@ -298,6 +342,7 @@ function SurveyScene({ login, step, seat, marks, postMark }: { login: StudentLog
       <DialogBox
         key={talkRun}
         resident={talkResident}
+        hasChoices={talkSeat === step && !!getSurveyDialogue(login.terrainId, talkResident.residentId)}
         className={use3D ? styles.talkAbs : ""}
         onProgress={(i) => {
           if (talkSeat === step) setHeard((h) => Math.max(h, i + 1));
@@ -357,6 +402,8 @@ function SurveyScene({ login, step, seat, marks, postMark }: { login: StudentLog
   );
 
   const lines = resident.lines.slice(0, heard);
+  const dialogue = getSurveyDialogue(login.terrainId, resident.residentId);
+  const pastResidents = residents.filter((r) => r.seat < step && (talks[r.residentId]?.length ?? 0) > 0);
 
   return (
     <div className="flex flex-col gap-3 pb-16">
@@ -435,7 +482,145 @@ function SurveyScene({ login, step, seat, marks, postMark }: { login: StudentLog
           </ol>
         )}
       </section>
+
+      {dialogue && heard >= resident.lines.length ? (
+        <TalkPanel
+          key={resident.residentId}
+          resident={resident}
+          dialogue={dialogue}
+          entries={talks[resident.residentId] ?? []}
+          onAdd={(entries) => void addTalk(resident.residentId, entries)}
+        />
+      ) : dialogue ? (
+        <p className="border-2 border-dashed border-neutral-400 p-3 text-center text-sm text-neutral-700">
+          {resident.name}님의 이야기를 끝까지 들으면 궁금한 것을 물어볼 수 있어요.
+        </p>
+      ) : null}
+
+      {pastResidents.length > 0 && (
+        <section className="flex flex-col gap-2 border-2 border-neutral-400 bg-white p-3" aria-label="지난 주민과 나눈 대화">
+          <h3 className="font-bold">지난 주민과 나눈 대화</h3>
+          {pastResidents.map((r) => (
+            <details key={r.residentId} className="border border-neutral-400 p-2">
+              <summary className="cursor-pointer font-bold">{r.name}님과 나눈 대화</summary>
+              <TalkLog name={r.name} entries={talks[r.residentId] ?? []} />
+            </details>
+          ))}
+        </section>
+      )}
     </div>
+  );
+}
+
+function TalkLog({ name, entries }: { name: string; entries: TalkEntry[] }) {
+  if (entries.length === 0) return <p className="text-sm text-neutral-600">아직 나눈 대화가 없어요.</p>;
+  return (
+    <ol className="flex flex-col gap-1 text-sm" aria-label={`${name}님과 나눈 대화`}>
+      {entries.map((e, i) => (
+        <li key={i} className={e.role === "student" ? "self-end border-r-4 border-blue-700 bg-blue-50 px-2 py-1 text-right" : "self-start border-l-4 border-neutral-500 bg-neutral-50 px-2 py-1"}>
+          <b>{e.role === "student" ? "우리 모둠" : name}</b>: {e.text}
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+// 주민 이야기를 다 들은 뒤의 대화. 선택지는 AI 없이 항상 돌고, 직접 묻기는 서버가 AI로 답한다(실패하면 비슷한 선택지 답).
+function TalkPanel({
+  resident,
+  dialogue,
+  entries,
+  onAdd,
+}: {
+  resident: SurveyResident;
+  dialogue: ResidentDialogue;
+  entries: TalkEntry[];
+  onAdd: (entries: TalkEntry[]) => void;
+}) {
+  const [options, setOptions] = useState<DialogueChoice[]>(dialogue.choices);
+  const [question, setQuestion] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState("");
+
+  function choose(choice: DialogueChoice) {
+    setNotice("");
+    onAdd([
+      { role: "student", text: choice.ask },
+      { role: "resident", text: choice.answer },
+    ]);
+    setOptions(choice.next && choice.next.length > 0 ? choice.next : dialogue.choices);
+  }
+
+  async function ask() {
+    const text = question.trim();
+    if (!text || busy) return;
+    setBusy(true);
+    setNotice("");
+    const result = await askResident({
+      kind: 4,
+      residentId: resident.residentId,
+      question: text,
+      history: entries.slice(-10).map((e) => ({ role: e.role, text: e.text })),
+    });
+    setBusy(false);
+    if (result.ok) {
+      onAdd([
+        { role: "student", text },
+        { role: "resident", text: result.text },
+      ]);
+      setQuestion("");
+      return;
+    }
+    if (result.network) {
+      onAdd([
+        { role: "student", text },
+        { role: "resident", text: closestAnswer(text, dialogue).text },
+      ]);
+      setQuestion("");
+      return;
+    }
+    setNotice(result.error);
+  }
+
+  return (
+    <section className="flex flex-col gap-3 border-2 border-neutral-900 bg-white p-3" aria-label={`${resident.name}님과 이야기하기`}>
+      <h3 className="font-bold">{resident.name}님께 물어보기</h3>
+      <div className="max-h-72 overflow-y-auto" tabIndex={0}>
+        {entries.length === 0 ? <p className="text-sm text-neutral-600">궁금한 것을 골라 물어보면 대화가 여기에 남아요.</p> : <TalkLog name={resident.name} entries={entries} />}
+      </div>
+      <div className="flex flex-col gap-2" role="group" aria-label="질문 고르기">
+        {options.map((c) => (
+          <button key={c.ask} type="button" className="border-2 border-neutral-900 bg-yellow-100 px-3 py-2 text-left font-bold" onClick={() => choose(c)}>
+            💬 {c.ask}
+          </button>
+        ))}
+      </div>
+      <form
+        className="flex flex-wrap items-center gap-2"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void ask();
+        }}
+      >
+        <label className="flex min-w-48 flex-1 flex-col gap-1 text-sm font-bold">
+          직접 물어보기 ({question.length}/{SURVEY_ASK_MAX_LENGTH})
+          <input
+            value={question}
+            maxLength={SURVEY_ASK_MAX_LENGTH}
+            onChange={(e) => setQuestion(e.target.value)}
+            placeholder="궁금한 것을 써 보세요"
+            className="border-2 border-neutral-900 px-2 py-2 text-base font-normal"
+          />
+        </label>
+        <button type="submit" disabled={busy || !question.trim()} className="self-end border-2 border-neutral-900 bg-neutral-900 px-3 py-2 font-bold text-white disabled:opacity-50">
+          {busy ? "답을 기다려요…" : "물어보기"}
+        </button>
+      </form>
+      <p role="status" aria-live="polite" className="min-h-5 text-sm font-bold text-red-700">
+        {notice}
+      </p>
+      <p className="text-xs text-neutral-600">가상 인물이 하는 말이에요. 이름, 사진, 전화번호는 쓰지 않아요.</p>
+    </section>
   );
 }
 
@@ -443,11 +628,13 @@ function SurveyScene({ login, step, seat, marks, postMark }: { login: StudentLog
 function DialogBox({
   resident,
   className = "",
+  hasChoices,
   onProgress,
   onClose,
 }: {
   resident: SurveyResident;
   className?: string;
+  hasChoices: boolean;
   onProgress: (lineIndex: number) => void;
   onClose: () => void;
 }) {
@@ -492,7 +679,7 @@ function DialogBox({
         <span className={styles.nameTag}>{resident.name}</span>
         <span aria-hidden>{line.text.slice(0, chars)}</span>
         <span className={styles.nextHint} aria-hidden>
-          {done ? (last ? "▶ 닫기" : "▶ 다음") : "눌러서 한 번에 보기"} ({idx + 1}/{lines.length})
+          {done ? (last ? (hasChoices ? "▶ 닫고 질문하기" : "▶ 닫기") : "▶ 다음") : "눌러서 한 번에 보기"} ({idx + 1}/{lines.length})
         </span>
       </button>
     </div>

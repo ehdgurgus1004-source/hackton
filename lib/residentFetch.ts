@@ -1,6 +1,6 @@
 // 학생 화면에서 /api/resident의 kind 2·3을 부른다. 서버는 검사를 마친 글을 done 한 줄로 보낸다.
 // 연결이 끊기거나 읽지 못하면 { ok: false }를 돌려주고, 부른 쪽이 고정 문장을 그대로 둔다.
-export type AskResult = { ok: true; text: string; fallback: boolean } | { ok: false; error: string };
+export type AskResult = { ok: true; text: string; fallback: boolean } | { ok: false; error: string; network?: boolean };
 
 const CLIENT_TIMEOUT_MS = 30_000;
 
@@ -27,7 +27,7 @@ export async function askResident(body: Record<string, unknown>): Promise<AskRes
     }
     return { ok: false, error: "주민의 말을 읽지 못했어요." };
   } catch {
-    return { ok: false, error: "주민에게 닿지 못했어요. 인터넷을 확인해 주세요." };
+    return { ok: false, error: "주민에게 닿지 못했어요. 인터넷을 확인해 주세요.", network: true };
   } finally {
     window.clearTimeout(timer);
   }

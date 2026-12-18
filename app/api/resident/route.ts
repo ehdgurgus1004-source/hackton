@@ -1,5 +1,5 @@
 // POST /api/resident — AI 주민(DESIGN.md 9장).
-// kind 0 마을 기록원, kind 1 인터뷰, kind 2 걸린 뒤 질문, kind 3 주민에게 보여 주기.
+// kind 0 마을 기록원, kind 1 인터뷰, kind 2 걸린 뒤 질문, kind 3 주민에게 보여 주기, kind 4 주민 조사에서 직접 묻기.
 import { FACILITY_BY_ID } from "@/data/facilities";
 import { getResidents, RESIDENT_BY_ID } from "@/data/residents";
 import { TERRAINS, type TerrainId } from "@/data/terrains";
@@ -40,9 +40,21 @@ import {
   ruleQuestionPrompt,
   SHOW_CITY_INPUT,
   showCityPrompt,
+  surveyTalkInput,
+  surveyTalkPrompt,
   type HistoryMessage,
 } from "@/lib/prompts";
+import { getSurveyResidents } from "@/data/survey";
 import { getResidentProfile, type ResidentProfile } from "@/lib/residentProfiles";
+import { surveyStepOf } from "@/lib/survey";
+import {
+  checkAskLimit,
+  checkSurveyAnswer,
+  closestAnswer,
+  getSurveyDialogue,
+  readAskUsage,
+  SURVEY_ASK_MAX_LENGTH,
+} from "@/lib/surveyTalk";
 import { getTerrainGrid, gridSize } from "@/lib/map";
 import {
   evidenceText,
@@ -89,6 +101,7 @@ export async function POST(request: Request) {
   if (body.kind === 0) return recorder(request, body);
   if (body.kind === 2) return ruleQuestion(request, body);
   if (body.kind === 3) return showCity(request, body);
+  if (body.kind === 4) return surveyAsk(request, body);
   if (body.kind !== 1) return jsonError(400, "아직 준비되지 않은 기능이에요.");
 
   // 인터뷰는 선생님이 가정 단계(2단계)를 연 뒤에만 한다.
@@ -243,7 +256,12 @@ async function recorder(request: Request, body: Record<string, unknown>) {
   });
 }
 // ── kind 2·3 공용: 질문 1개를 다 받은 뒤 검사해서 보낸다. 8초 안에 첫 조각이 없거나 실패하면 null ──
-async function askOnce(request: Request, system: string, input: string): Promise<string | null> {
+async function askOnce(
+  request: Request,
+  system: string,
+  input: string,
+  check: (raw: string) => string | null = checkResidentQuestion,
+): Promise<string | null> {
   if (!isLlmConfigured()) return null;
   const abort = new AbortController();
   const onClientAbort = () => abort.abort();
@@ -257,7 +275,7 @@ async function askOnce(request: Request, system: string, input: string): Promise
       clearTimeout(firstTimer);
       raw += chunk;
     }
-    return checkResidentQuestion(raw);
+    return check(raw);
   } catch (error) {
     console.error("resident question fell back:", error instanceof Error ? error.name : "unknown");
     return null;
@@ -393,4 +411,43 @@ async function showCity(request: Request, body: Record<string, unknown>) {
   shows.log = [...shows.log, { at: shows.lastAt, residentId: profile.id, text, fallback: !answer }].slice(-20);
   await saveShows(group.id, shows);
   return doneResponse(text, !answer, { residentId: profile.id });
+}
+
+// ── kind 4: 1단계 주민 조사에서 학생이 직접 묻는 말(14장 1-0). 선택지 대화(survey-dialogue.json)와 함께 쓴다 ──
+// 키가 없거나 실패하거나 8초를 넘기면 가장 비슷한 선택지 답이나 기본 답으로 대신한다. 모둠마다 20번까지, 4초에 한 번.
+async function surveyAsk(request: Request, body: Record<string, unknown>) {
+  const ctx = await requireStudent();
+  if (ctx instanceof Response) return ctx;
+  const { group } = ctx;
+  if (group.open_stage !== 1) return jsonError(403, "지금은 주민 조사를 할 수 없어요.");
+  if (group.read_only) return jsonError(403, "이 모둠은 읽기만 할 수 있어요.");
+
+  const terrainId = group.terrain_id as TerrainId;
+  const residentId = typeof body.residentId === "string" ? body.residentId : "";
+  const resident = getSurveyResidents(terrainId).find((r) => r.residentId === residentId);
+  const dialogue = resident ? getSurveyDialogue(terrainId, residentId) : undefined;
+  if (!resident || !dialogue) return jsonError(404, "이 주민에게는 아직 직접 물어볼 수 없어요.");
+  if (resident.seat > surveyStepOf(group)) return jsonError(403, "아직 만나지 않은 주민이에요.");
+
+  const question = typeof body.question === "string" ? body.question.trim() : "";
+  if (!question) return jsonError(400, "질문을 써 주세요.");
+  if (question.length > SURVEY_ASK_MAX_LENGTH) return jsonError(400, `질문은 ${SURVEY_ASK_MAX_LENGTH}자까지 쓸 수 있어요.`);
+  if (looksLikePersonalNumber(question)) return jsonError(422, PERSONAL_INFO_MESSAGE);
+  const history = parseHistory(body.history);
+  if (!history) return jsonError(400, "요청을 읽지 못했어요.");
+
+  const fixed = closestAnswer(question, dialogue);
+  if (!isLlmConfigured()) return doneResponse(fixed.text, true);
+
+  const usage = readAskUsage(((group.state ?? {}) as Record<string, unknown>).surveyAsk);
+  const limit = checkAskLimit(usage, Date.now());
+  if (!limit.ok) return jsonError(429, limit.message);
+  // 먼저 적어 두어 겹쳐 누르는 것을 줄인다.
+  const used = { count: usage.count + 1, lastAt: new Date().toISOString() };
+  const { error } = await db().rpc("merge_group_state", { p_group: group.id, p_patch: { surveyAsk: used } });
+  if (error) console.error("surveyAsk save failed");
+
+  const system = surveyTalkPrompt(resident, dialogue, TERRAINS[terrainId]);
+  const answer = await askOnce(request, system, surveyTalkInput(resident.name, history, question), checkSurveyAnswer);
+  return answer ? doneResponse(answer, false) : doneResponse(fixed.text, true);
 }
