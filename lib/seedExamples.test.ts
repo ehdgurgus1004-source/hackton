@@ -160,6 +160,9 @@ describe("시연 되돌리기", () => {
     const count = (s: ReturnType<typeof at>, key: string) => ((s.state[key] as unknown[] | undefined) ?? []).length;
     expect([1, 2, 3].map((n) => at(2, n).state.demoScene)).toEqual([1, 2, 3]);
     expect([count(at(2, 1), "requests"), count(at(2, 2), "requests") > 0]).toEqual([0, true]);
+    // 부탁 수첩 장면에는 1모둠 주민 4명(윤보라 포함)의 부탁이 모두 있다.
+    const askers = new Set((at(2, 2).state.requests as { residentId: string }[]).map((r) => r.residentId));
+    expect(getResidents("pyeongchang").map((r) => askers.has(r.id))).toEqual([true, true, true, true]);
     expect([at(2, 2).facilities.length, at(2, 3).facilities.length > 0]).toEqual([0, true]);
     const home = at(2, 3).facilities.length;
     expect(at(3, 1).facilities).toHaveLength(home);

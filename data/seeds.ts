@@ -31,16 +31,16 @@ type JsonSeed = (typeof seedsJson.seeds)["gimpo"];
 const LANDUSE_BY_NAME: Record<string, LanduseKind> = { 보전: "cons", 주거: "res", 산업: "ind", 문제: "prob", 상업: "com", 녹지: "green" };
 const RELATION_BY_NAME = { in: "within", out: "beyond" } as const;
 
-// seeds.json의 주민 A, B, C는 같은 지형의 주민 id(data/residents.ts)를 순서대로 가리킨다.
+// seeds.json의 주민 A, B, C(평창은 D까지)는 같은 지형의 주민 id(data/residents.ts)를 순서대로 가리킨다.
 const RESIDENT_IDS: Record<TerrainId, string[]> = {
   gimpo: ["park-sunja", "lee-junho", "choi-daeun"],
-  pyeongchang: ["choi-youngsu", "han-jiwoo", "jung-mina"],
+  pyeongchang: ["choi-youngsu", "han-jiwoo", "jung-mina", "yoon-bora"],
   sinan: ["kang-malsun", "oh-sejin", "moon-hyerin"],
   gangneung: ["yoon-taesik", "seo-yuna", "lim-dohyun"],
 };
 
 function toSeed(terrainId: TerrainId, json: JsonSeed): Seed {
-  const idOf = (key: string) => RESIDENT_IDS[terrainId]["ABC".indexOf(key)];
+  const idOf = (key: string) => RESIDENT_IDS[terrainId]["ABCD".indexOf(key)];
   return {
     problems: json.problems.map((p) => ({ x: p.x, y: p.y, type: p.type as ProblemType, evidence: p.evidence })),
     problemList: json.problemList.map((t, i) => `${i + 1}. ${t}`).join(" "),

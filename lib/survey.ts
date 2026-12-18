@@ -177,7 +177,7 @@ export function applyPending(server: SurveyMark[], pending: PendingMark[]): Surv
 
 // ---------- 3D 마을 주민의 자리 ----------
 
-// 1~3번 주민은 사는 집 칸에, 4번 주민은 지도 가운데에서 가장 가까운 풀밭 칸에 선다. 물, 산, 숲 칸은 피한다.
+// 집이 있는 주민(평창은 4명 모두)은 그 집 칸에, 집이 없는 4번 주민은 지도 가운데에서 가장 가까운 풀밭 칸에 선다. 물, 산, 숲 칸은 피한다.
 export function villagerSpot(terrainId: TerrainId, seat: number): { x: number; y: number } {
   const resident = getSurveyResidents(terrainId).find((r) => r.seat === seat);
   const home = resident ? RESIDENT_BY_ID[resident.residentId]?.home : undefined;
@@ -201,7 +201,7 @@ export function villagerSpot(terrainId: TerrainId, seat: number): { x: number; y
   return best;
 }
 
-// 지도에 보이는 마을 사람: 집이 있는 주민에 조사에서 만난 4번 주민을 더한다. 규칙 검사와 부탁에는 getResidents를 그대로 쓴다.
+// 지도에 보이는 마을 사람: 집이 있는 주민에 조사에서 만난 4번 주민을 더한다(평창은 4번 주민도 집이 있어 더할 사람이 없다). 규칙 검사와 부탁에는 getResidents를 그대로 쓴다.
 export function getMapResidents(terrainId: TerrainId): Resident[] {
   const own = getResidents(terrainId);
   const known = new Set(own.map((r) => r.id));

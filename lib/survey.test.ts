@@ -8,9 +8,11 @@ describe("getMapResidents", () => {
     for (const t of ["gimpo", "pyeongchang", "sinan", "gangneung"] as const) {
       const list = getMapResidents(t);
       expect(list).toHaveLength(4);
-      expect(list.slice(0, 3)).toEqual(getResidents(t));
+      expect(list.slice(0, getResidents(t).length)).toEqual(getResidents(t));
     }
-    expect(getMapResidents("pyeongchang")[3].name).toBe("윤보라");
+    // 평창(1모둠)은 윤보라도 집과 부탁이 있는 주민이라 getResidents와 같다.
+    expect(getMapResidents("pyeongchang")).toEqual(getResidents("pyeongchang"));
+    expect(getMapResidents("pyeongchang")[3]).toMatchObject({ name: "윤보라", home: { x: 10, y: 7 } });
   });
 });
 

@@ -365,6 +365,15 @@
       9,
       7
      ]
+    },
+    {
+     "key": "D",
+     "name": "윤보라",
+     "about": "47세, 읍내 큰길가에서 식당을 함",
+     "home": [
+      10,
+      7
+     ]
     }
    ],
    "problems": [
@@ -1124,6 +1133,13 @@
      "relation": "in",
      "cells": 3,
      "reason": "일하고 사람을 만날 곳이 없다고 했다"
+    },
+    {
+     "resident": "D",
+     "facility": "bus_stop",
+     "relation": "in",
+     "cells": 3,
+     "reason": "손님 차가 큰길가에 줄줄이 서서 이웃이 지나다니기 힘들다고 했다"
     }
    ],
    "facilities": [

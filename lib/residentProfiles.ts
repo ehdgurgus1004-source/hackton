@@ -1,4 +1,4 @@
-// gimpo 주민 3명의 자세한 자료(DESIGN.md 10장)는 data/prepared/residents.json을 그대로 읽는다.
+// gimpo 주민 3명과 pyeongchang 주민 4명의 자세한 자료(DESIGN.md 10장)는 data/prepared/residents.json을 그대로 읽는다.
 // '물어야 나오는 것'이 들어 있으므로 이 파일은 서버(라우트, 서버 컴포넌트)에서만 불러온다.
 import prepared from "@/data/prepared/residents.json";
 

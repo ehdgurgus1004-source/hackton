@@ -51,7 +51,7 @@ describe("평창 예시 평가", () => {
       requests: scene.requests ?? [],
       residents: getResidents("pyeongchang"),
     });
-    expect(facts.needs).toMatchObject({ met: 5, total: 5 });
+    expect(facts.needs).toMatchObject({ met: 6, total: 6 });
     expect(terrainConstraintRows("pyeongchang", scene, scene.facilities ?? [])).toEqual([]);
   });
 });

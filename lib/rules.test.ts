@@ -232,16 +232,19 @@ describe("11장 예시 자료", () => {
       expect(hits.map((i) => i.key)).toEqual([]);
     });
 
+    // 평창(1모둠)은 주민 조사의 넷째 주민 윤보라까지 4명, 부탁 6개다.
+    const residentCount = terrainId === "pyeongchang" ? 4 : 3;
+
     it("부탁이 모두 지켜진다", () => {
-      expect(ex.requests).toHaveLength(5);
+      expect(ex.requests).toHaveLength(terrainId === "pyeongchang" ? 6 : 5);
       for (const r of ex.requests) {
         expect(requestStatus(r, ex.residents, ex.facilities), `${r.residentId} ${r.facilityId}`).toBe("met");
       }
     });
 
-    it("주민 3명의 집이 물 위에 있지 않다", () => {
+    it("주민의 집이 물 위에 있지 않다", () => {
       const residents = getResidents(terrainId);
-      expect(residents).toHaveLength(3);
+      expect(residents).toHaveLength(residentCount);
       for (const r of residents) expect(["R", "L", "W"]).not.toContain(ex.grid[r.home.y][r.home.x]);
     });
   });

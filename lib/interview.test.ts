@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import prepared from "@/data/prepared/residents.json";
+import { getResidents } from "@/data/residents";
 import {
   addRequest,
   finalizeAnswer,
@@ -35,6 +36,14 @@ describe("matchFallback", () => {
     expect(matchFallback("좋아하는 음식은요?", parkSunja.fallbackAnswers, parkSunja.fallbackDefault)).toBe(
       parkSunja.fallbackDefault,
     );
+  });
+
+  it("평창(1모둠) 주민 4명 모두 인터뷰 자료가 있고 집 칸이 같다", () => {
+    for (const r of getResidents("pyeongchang")) {
+      const p = prepared.residents.find((q) => q.id === r.id);
+      expect(p?.terrain, r.name).toBe("pyeongchang");
+      expect(p?.home).toEqual([r.home.x, r.home.y]);
+    }
   });
 });
 
