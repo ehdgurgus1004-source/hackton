@@ -52,8 +52,8 @@ export default function FacilityPalette({ selected, onPointerDown }: Props) {
         ))}
       </ul>
       <p className="text-xs text-neutral-600">
-        끌어서 지도 칸에 놓아요. 눌러서 고른 뒤 칸을 눌러도 돼요. 놓은 시설은 끌어서 옮기고, 지도 밖으로 끌면
-        지워져요.
+        시설을 눌러 고른 뒤 3D 지도의 칸을 눌러 놓아요. 끌어서 칸 위에 놓아도 돼요. 놓은 시설을 눌러 고른 뒤
+        빈 칸을 누르면 옮겨지고, 지우기 단추로 지워요.
       </p>
     </section>
   );

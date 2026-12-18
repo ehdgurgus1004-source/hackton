@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
-import { CLASS_CODE_PATTERN, normalizeClassCode, saveStudentLogin } from "@/lib/store";
+import { CLASS_CODE_PATTERN, loginStudent, loginTeacher, normalizeClassCode } from "@/lib/store";
 
 const GROUP_NUMBERS = [1, 2, 3, 4];
 
@@ -11,10 +11,11 @@ export default function LoginForm() {
   const [classCode, setClassCode] = useState("");
   const [groupNumber, setGroupNumber] = useState<number | null>(null);
   const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
   const [teacherCode, setTeacherCode] = useState("");
   const [teacherNotice, setTeacherNotice] = useState("");
 
-  function handleStudentSubmit(e: FormEvent) {
+  async function handleStudentSubmit(e: FormEvent) {
     e.preventDefault();
     const code = normalizeClassCode(classCode);
     if (!CLASS_CODE_PATTERN.test(code)) {
@@ -26,15 +27,28 @@ export default function LoginForm() {
       return;
     }
     setError("");
-    saveStudentLogin(code, groupNumber);
+    setBusy(true);
+    const result = await loginStudent(code, groupNumber);
+    setBusy(false);
+    if (!result.ok) {
+      setError(result.error);
+      return;
+    }
     router.push("/play");
   }
 
-  function handleTeacherSubmit(e: FormEvent) {
+  async function handleTeacherSubmit(e: FormEvent) {
     e.preventDefault();
-    // 교사 코드는 서버에서만 확인한다. 서버 로그인을 만들기 전까지는 받지도 저장하지도 않는다.
+    setBusy(true);
+    // 교사 코드는 서버에서만 확인한다. 화면에는 남기지 않는다.
+    const result = await loginTeacher(teacherCode);
+    setBusy(false);
     setTeacherCode("");
-    setTeacherNotice("교사 화면은 아직 준비 중이에요. 지금은 학생 화면만 열 수 있어요.");
+    if (!result.ok) {
+      setTeacherNotice(result.error);
+      return;
+    }
+    router.push("/teacher");
   }
 
   return (
@@ -86,7 +100,8 @@ export default function LoginForm() {
 
         <button
           type="submit"
-          className="w-full rounded-md bg-neutral-900 py-4 text-xl font-bold text-white hover:bg-neutral-700"
+          disabled={busy}
+          className="w-full rounded-md bg-neutral-900 py-4 text-xl font-bold text-white hover:bg-neutral-700 disabled:opacity-60"
         >
           들어가기
         </button>
@@ -107,7 +122,7 @@ export default function LoginForm() {
             placeholder="교사 코드"
             className="min-w-0 flex-1 rounded-md border-2 border-neutral-400 px-3 py-2 focus:border-neutral-900 focus:outline-none"
           />
-          <button type="submit" className="rounded-md border-2 border-neutral-900 px-4 py-2 font-semibold">
+          <button type="submit" disabled={busy} className="rounded-md border-2 border-neutral-900 px-4 py-2 font-semibold disabled:opacity-60">
             들어가기
           </button>
         </form>

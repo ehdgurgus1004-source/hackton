@@ -1,0 +1,80 @@
+import { describe, expect, it } from "vitest";
+import { signSession, verifySession } from "@/lib/session";
+import { canWriteStage, checkPlacement, splitStatePatch } from "@/lib/sync";
+import { getTerrainGrid } from "@/lib/map";
+import { getResidents } from "@/data/residents";
+
+function findCell(terrain: "gimpo", pred: (kind: string, x: number, y: number) => boolean) {
+  const grid = getTerrainGrid(terrain);
+  for (let y = 0; y < grid.length; y++) {
+    for (let x = 0; x < grid[y].length; x++) {
+      if (pred(grid[y][x], x, y)) return { x, y };
+    }
+  }
+  throw new Error("cell not found");
+}
+
+describe("단계 검사", () => {
+  it("열린 단계에서만 저장할 수 있다", () => {
+    expect(canWriteStage(0, 1)).toBe(false);
+    expect(canWriteStage(2, 3)).toBe(false);
+    expect(canWriteStage(2, 1)).toBe(false);
+    expect(canWriteStage(3, 3)).toBe(true);
+  });
+
+  it("열리지 않은 단계의 키와 모르는 키는 거부한다", () => {
+    const { allowed, rejected } = splitStatePatch({ landuse: {}, reflection: "x", facilities: [], hack: 1 }, 1);
+    expect(Object.keys(allowed)).toEqual(["landuse"]);
+    expect(rejected.sort()).toEqual(["facilities", "hack", "reflection"]);
+  });
+
+  it("아무 단계도 안 열렸으면 전부 거부한다", () => {
+    expect(Object.keys(splitStatePatch({ landuse: {} }, 0).allowed)).toEqual([]);
+  });
+});
+
+describe("배치 충돌 검사", () => {
+  const land = findCell("gimpo", (k, x, y) => k === "P" && !getResidents("gimpo").some((r) => r.home.x === x && r.home.y === y));
+  const water = findCell("gimpo", (k) => k === "W");
+
+  it("빈 땅에는 놓을 수 있다", () => {
+    expect(checkPlacement("gimpo", [], { id: "a", type: "house", ...land }, false).ok).toBe(true);
+  });
+
+  it("같은 칸에 두 번째 시설은 거부한다", () => {
+    const existing = [{ id: "a", type: "house" as const, ...land }];
+    const r = checkPlacement("gimpo", existing, { id: "b", type: "school", ...land }, false);
+    expect(r).toMatchObject({ ok: false, reason: "occupied" });
+  });
+
+  it("자기 자신이 있던 칸으로는 옮길 수 있고, 없는 시설은 옮길 수 없다", () => {
+    const existing = [{ id: "a", type: "house" as const, ...land }];
+    expect(checkPlacement("gimpo", existing, { id: "a", type: "house", ...land }, true).ok).toBe(true);
+    expect(checkPlacement("gimpo", existing, { id: "zz", type: "house", ...land }, true).ok).toBe(false);
+  });
+
+  it("물 위와 잘못된 입력은 거부한다", () => {
+    expect(checkPlacement("gimpo", [], { id: "a", type: "house", ...water }, false)).toMatchObject({ reason: "water" });
+    expect(checkPlacement("gimpo", [], { id: "a", type: "nope", ...land }, false)).toMatchObject({ reason: "bad_input" });
+    expect(checkPlacement("gimpo", [], { id: "a", type: "house", x: -1, y: 0 }, false).ok).toBe(false);
+  });
+});
+
+describe("로그인 쿠키 서명", () => {
+  const secret = "test-secret";
+  const session = { role: "teacher" as const, exp: 2_000_000_000 };
+
+  it("서명이 맞으면 읽힌다", () => {
+    expect(verifySession(signSession(session, secret), secret, 1000)).toEqual(session);
+  });
+
+  it("고치거나 다른 비밀값이면 거부한다", () => {
+    const token = signSession(session, secret);
+    expect(verifySession(token, "other", 1000)).toBeNull();
+    expect(verifySession(`x${token}`, secret, 1000)).toBeNull();
+  });
+
+  it("기한이 지나면 거부한다", () => {
+    expect(verifySession(signSession(session, secret), secret, 3_000_000_000_000)).toBeNull();
+  });
+});

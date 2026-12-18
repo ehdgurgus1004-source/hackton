@@ -18,6 +18,8 @@ type FlatMapProps = {
   highlight?: CellMark | null;
   flash?: { x: number; y: number } | null;
   draggingId?: string | null;
+  selectedCell?: { x: number; y: number } | null;
+  selectedFacilityId?: string | null;
   onResidentClick?: (residentId: string) => void;
   onFacilityPointerDown?: (facility: PlacedFacility, e: ReactPointerEvent) => void;
   onCellClick?: (x: number, y: number) => void;
@@ -35,6 +37,8 @@ export default function FlatMap({
   highlight,
   flash,
   draggingId,
+  selectedCell,
+  selectedFacilityId,
   onResidentClick,
   onFacilityPointerDown,
   onCellClick,
@@ -140,6 +144,10 @@ export default function FlatMap({
               )}
               {isFlash && (
                 <span aria-hidden className="pointer-events-none absolute inset-0 z-20 animate-pulse bg-red-600/70" />
+              )}
+              {((selectedCell && selectedCell.x === x && selectedCell.y === y) ||
+                (facility && facility.id === selectedFacilityId)) && (
+                <span aria-hidden className="pointer-events-none absolute inset-0 z-20 border-4 border-yellow-400 bg-yellow-300/30" />
               )}
             </div>
           );

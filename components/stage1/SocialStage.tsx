@@ -1,7 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type PointerEvent as ReactPointerEvent } from "react";
-import FlatMap from "@/components/map/FlatMap";
+import MapWorkspace from "@/components/map/MapWorkspace";
+import { cellAtPoint } from "@/components/map/cellPick";
 import ProblemModal from "@/components/stage1/ProblemModal";
 import RecorderBox from "@/components/stage1/RecorderBox";
 import { getResidents } from "@/data/residents";
@@ -31,12 +32,6 @@ import {
 type Tool = "problem" | LanduseKind | "erase";
 
 const getServerSnapshot = () => undefined;
-
-function cellUnder(clientX: number, clientY: number): { x: number; y: number } | null {
-  const el = document.elementFromPoint(clientX, clientY)?.closest<HTMLElement>("[data-x][data-y]");
-  if (!el) return null;
-  return { x: Number(el.dataset.x), y: Number(el.dataset.y) };
-}
 
 export default function SocialStage({ login }: { login: StudentLogin }) {
   const subscribe = useCallback((l: () => void) => subscribeGroupState(l), []);
@@ -81,7 +76,7 @@ export default function SocialStage({ login }: { login: StudentLogin }) {
   useEffect(() => {
     if (!painting) return;
     const onMove = (e: PointerEvent) => {
-      const cell = cellUnder(e.clientX, e.clientY);
+      const cell = cellAtPoint(e.clientX, e.clientY);
       if (cell) paintAt(cell.x, cell.y);
     };
     const onUp = () => setPainting(false);
@@ -102,11 +97,17 @@ export default function SocialStage({ login }: { login: StudentLogin }) {
 
   function handleMapPointerDown(e: ReactPointerEvent) {
     if (tool === "problem") return;
-    const cell = cellUnder(e.clientX, e.clientY);
+    const cell = cellAtPoint(e.clientX, e.clientY);
     if (!cell) return;
     e.preventDefault();
     paintAt(cell.x, cell.y);
     setPainting(true);
+  }
+
+  // 3D 지도에서 칸을 짧게 눌렀을 때: 문제 찍기 또는 한 칸 칠하기(3D에서는 끌면 카메라가 돌아간다).
+  function handleCell3DTap(cell: { x: number; y: number }) {
+    if (tool === "problem") handleCellClick(cell.x, cell.y);
+    else paintAt(cell.x, cell.y);
   }
 
   function handleCellClick(x: number, y: number) {
@@ -259,15 +260,18 @@ export default function SocialStage({ login }: { login: StudentLogin }) {
         </details>
 
         <div className="flex flex-col gap-2">
-          <div onPointerDown={handleMapPointerDown}>
-            <FlatMap
-              terrainId={login.terrainId}
-              facilities={[]}
-              landuse={state.landuse}
-              problemCells={state.problems.map((p) => ({ x: p.x, y: p.y, label: p.type }))}
-              onCellClick={tool === "problem" ? handleCellClick : undefined}
-            />
-          </div>
+          <MapWorkspace
+            terrainId={login.terrainId}
+            landuse={state.landuse}
+            problemCells={state.problems.map((p) => ({ x: p.x, y: p.y, label: p.type }))}
+            defaultView="flat"
+            showLanduse3D
+            showProblems3D
+            hint3D="칸을 짧게 누르면 칠하거나 문제를 찍어요. 끌면 지도가 돌아가요. 많이 칠할 때는 평면도가 편해요."
+            onCell3DTap={handleCell3DTap}
+            onFlatCellClick={tool === "problem" ? handleCellClick : undefined}
+            onFlatPointerDown={handleMapPointerDown}
+          />
           <p role="status" aria-live="polite" className="min-h-6 text-center font-bold text-red-700">
             {notice ?? ""}
           </p>

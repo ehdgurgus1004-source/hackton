@@ -1,4 +1,5 @@
-// 저장은 이 파일에만 둔다. 지금은 브라우저(localStorage)에만 저장하고, 6단계에서 서버 저장으로 바꾼다.
+// 저장은 이 파일에만 둔다. 모둠 상태는 서버 API에 두고 3초마다 다시 읽는다(폴링).
+// 브라우저(localStorage)에는 '누구로 들어왔는지' 표시용 정보만 남기고, 진짜 로그인은 서버의 httpOnly 쿠키다.
 import type { FacilityId } from "@/data/facilities";
 import { DEFAULT_GROUP_TERRAIN, type TerrainId } from "@/data/terrains";
 import { exampleRequests } from "@/lib/examples";
@@ -14,6 +15,7 @@ export type StudentLogin = {
 
 const LOGIN_KEY = "hackton.login";
 const listeners = new Set<() => void>();
+const notify = () => listeners.forEach((l) => l());
 
 export const CLASS_CODE_PATTERN = /^[A-Z0-9]{6}$/;
 
@@ -21,20 +23,43 @@ export function normalizeClassCode(input: string): string {
   return input.trim().toUpperCase();
 }
 
-export function saveStudentLogin(classCode: string, groupNumber: number): StudentLogin {
-  const login: StudentLogin = {
-    classCode: normalizeClassCode(classCode),
-    groupNumber,
-    terrainId: DEFAULT_GROUP_TERRAIN[groupNumber],
-  };
+export type LoginResult = { ok: true } | { ok: false; error: string };
+
+async function postLogin(body: object): Promise<{ ok: boolean; data: Record<string, unknown> }> {
+  try {
+    const res = await fetch("/api/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    return { ok: res.ok, data };
+  } catch {
+    return { ok: false, data: { error: "서버에 닿지 못했어요. 인터넷을 확인해 주세요." } };
+  }
+}
+
+// 학급 코드와 모둠 번호를 서버가 확인한다. 맞으면 쿠키가 생긴다.
+export async function loginStudent(classCode: string, groupNumber: number): Promise<LoginResult> {
+  const code = normalizeClassCode(classCode);
+  const { ok, data } = await postLogin({ classCode: code, groupNumber });
+  if (!ok) return { ok: false, error: String(data.error ?? "들어가지 못했어요.") };
+  const terrainId = (data.terrainId as TerrainId) ?? DEFAULT_GROUP_TERRAIN[groupNumber];
+  const login: StudentLogin = { classCode: code, groupNumber, terrainId };
   window.localStorage.setItem(LOGIN_KEY, JSON.stringify(login));
-  listeners.forEach((l) => l());
-  return login;
+  notify();
+  return { ok: true };
+}
+
+export async function loginTeacher(teacherCode: string): Promise<LoginResult> {
+  const { ok, data } = await postLogin({ teacherCode });
+  return ok ? { ok: true } : { ok: false, error: String(data.error ?? "들어가지 못했어요.") };
 }
 
 export function clearStudentLogin(): void {
   window.localStorage.removeItem(LOGIN_KEY);
-  listeners.forEach((l) => l());
+  void fetch("/api/login", { method: "DELETE" }).catch(() => undefined);
+  notify();
 }
 
 // useSyncExternalStore에 넘기는 함수들. 같은 문자열이면 같은 값을 돌려주어 다시 그리지 않게 한다.
@@ -119,8 +144,7 @@ export type InterviewMessage = {
   createdAt: string;
 };
 
-const groupKey = (login: StudentLogin) => `hackton.group.${login.classCode}.${login.groupNumber}`;
-const snapshotKey = (login: StudentLogin, stage: number) => `${groupKey(login)}.snapshot.${stage}`;
+const groupKey = (login: StudentLogin) => `${login.classCode}.${login.groupNumber}`;
 
 function initialGroupState(terrainId: TerrainId): GroupState {
   return {
@@ -144,33 +168,213 @@ function initialGroupState(terrainId: TerrainId): GroupState {
   };
 }
 
-const groupCache = new Map<string, { raw: string | null; state: GroupState }>();
+// ── 서버와 맞추기 ─────────────────────────────────────
+// 읽기는 동기(캐시)라서 화면 코드는 그대로 쓴다. 쓰기는 캐시에 먼저 반영하고 서버로 보낸다.
+// - 시설(facilities)은 배치 하나씩 add/move/remove로 보낸다(4명이 동시에 고쳐도 덮어쓰지 않는다).
+// - 나머지 칸은 바뀐 키만 1초 모아서 보낸다.
+// - 보낼 것이 남아 있는 동안에는 폴링 결과로 그 부분을 덮어쓰지 않는다.
+
+const POLL_MS = 3000;
+const FLUSH_MS = 1000;
+
+type Entry = {
+  login: StudentLogin;
+  state: GroupState;
+  openStage: number | null;
+  dirty: Set<string>;
+  version: number;
+  inflight: number;
+  queue: Promise<void>;
+  flushTimer: ReturnType<typeof setTimeout> | null;
+};
+
+const entries = new Map<string, Entry>();
+
+function entryOf(login: StudentLogin): Entry {
+  const key = groupKey(login);
+  let e = entries.get(key);
+  if (!e) {
+    e = {
+      login,
+      state: initialGroupState(login.terrainId),
+      openStage: null,
+      dirty: new Set(),
+      version: 0,
+      inflight: 0,
+      queue: Promise.resolve(),
+      flushTimer: null,
+    };
+    entries.set(key, e);
+  }
+  return e;
+}
 
 export function readGroupState(login: StudentLogin): GroupState {
-  const key = groupKey(login);
-  const raw = window.localStorage.getItem(key);
-  const cached = groupCache.get(key);
-  if (cached && cached.raw === raw) return cached.state;
-  let state = initialGroupState(login.terrainId);
-  if (raw) {
-    try {
-      state = { ...state, ...(JSON.parse(raw) as Partial<GroupState>) };
-    } catch {
-      // 깨진 값이면 처음 상태로 시작한다.
-    }
+  return entryOf(login).state;
+}
+
+// 서버가 알려 준 지금 열린 단계. 0은 아직 아무 단계도 안 열림, null은 아직 못 읽음.
+export function readOpenStage(login: StudentLogin): number | null {
+  return entryOf(login).openStage;
+}
+
+export type SyncNotice = { text: string; authLost: boolean };
+let syncNotice: SyncNotice | null = null;
+
+export function readSyncNotice(): SyncNotice | null {
+  return syncNotice;
+}
+
+export function dismissSyncNotice(): void {
+  syncNotice = null;
+  notify();
+}
+
+function setNotice(text: string, authLost = false) {
+  syncNotice = { text, authLost };
+  notify();
+}
+
+type ApiResult = { ok: boolean; status: number; data: Record<string, unknown> };
+
+async function api(path: string, method: string, body?: unknown): Promise<ApiResult> {
+  try {
+    const res = await fetch(path, {
+      method,
+      headers: body === undefined ? undefined : { "Content-Type": "application/json" },
+      body: body === undefined ? undefined : JSON.stringify(body),
+      cache: "no-store",
+    });
+    const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    return { ok: res.ok, status: res.status, data };
+  } catch {
+    return { ok: false, status: 0, data: { error: "서버에 닿지 못했어요." } };
   }
-  groupCache.set(key, { raw, state });
-  return state;
+}
+
+function handleFailure(e: Entry, r: ApiResult) {
+  if (r.status === 401) setNotice("다시 들어가 주세요. 로그인이 끝났어요.", true);
+  else setNotice(String(r.data.error ?? "저장하지 못했어요."));
+  setTimeout(() => void pollOnce(e), 0);
+}
+
+function enqueue(e: Entry, job: () => Promise<void>) {
+  e.inflight++;
+  e.queue = e.queue.then(job).finally(() => {
+    e.inflight--;
+  });
+}
+
+function sendPlacement(e: Entry, body: Record<string, unknown>) {
+  enqueue(e, async () => {
+    const r = await api("/api/group/placements", "POST", body);
+    if (!r.ok) handleFailure(e, r);
+  });
+}
+
+function flushPatch(e: Entry) {
+  e.flushTimer = null;
+  if (e.dirty.size === 0) return;
+  const patch: Record<string, unknown> = {};
+  for (const k of e.dirty) patch[k] = e.state[k as keyof GroupState];
+  e.dirty.clear();
+  enqueue(e, async () => {
+    const r = await api("/api/group/state", "PUT", { patch });
+    if (!r.ok) handleFailure(e, r);
+  });
 }
 
 export function writeGroupState(login: StudentLogin, state: GroupState): void {
-  window.localStorage.setItem(groupKey(login), JSON.stringify(state));
-  listeners.forEach((l) => l());
+  const e = entryOf(login);
+  const prev = e.state;
+  if (state === prev) return;
+
+  for (const k of Object.keys(state) as (keyof GroupState)[]) {
+    if (k !== "facilities" && state[k] !== prev[k]) e.dirty.add(k);
+  }
+
+  const before = new Map(prev.facilities.map((f) => [f.id, f]));
+  const after = new Set(state.facilities.map((f) => f.id));
+  for (const f of prev.facilities) if (!after.has(f.id)) sendPlacement(e, { op: "remove", id: f.id });
+  for (const f of state.facilities) {
+    const old = before.get(f.id);
+    if (!old) sendPlacement(e, { op: "add", id: f.id, type: f.type, x: f.x, y: f.y });
+    else if (old.x !== f.x || old.y !== f.y) sendPlacement(e, { op: "move", id: f.id, type: f.type, x: f.x, y: f.y });
+  }
+
+  e.state = state;
+  e.version++;
+  if (e.dirty.size > 0 && !e.flushTimer) e.flushTimer = setTimeout(() => flushPatch(e), FLUSH_MS);
+  notify();
 }
 
+type GroupResponse = {
+  openStage: number;
+  state: Partial<GroupState>;
+  facilities: PlacedFacility[];
+};
+
+async function pollOnce(e: Entry): Promise<void> {
+  const version = e.version;
+  const r = await api("/api/group", "GET");
+  if (!r.ok) {
+    if (r.status === 401) setNotice("다시 들어가 주세요. 로그인이 끝났어요.", true);
+    return;
+  }
+  // 읽는 사이에 내가 고쳤거나 보내는 중이면 이번 결과는 버린다. 다음 폴링에서 맞춘다.
+  if (version !== e.version || e.inflight > 0) return;
+  const data = r.data as unknown as GroupResponse;
+  const merged: GroupState = { ...initialGroupState(e.login.terrainId), ...data.state, facilities: data.facilities };
+  for (const k of e.dirty) (merged as Record<string, unknown>)[k] = e.state[k as keyof GroupState];
+  const changed = JSON.stringify(merged) !== JSON.stringify(e.state);
+  const stageChanged = e.openStage !== data.openStage;
+  if (changed) e.state = merged;
+  e.openStage = data.openStage;
+  if (changed || stageChanged) notify();
+}
+
+const pollers = new Map<string, { count: number; timer: ReturnType<typeof setTimeout> | null; stopped: boolean }>();
+
+// 화면이 떠 있는 동안 3초마다 서버에서 다시 읽는다. 돌려주는 함수를 부르면 멈춘다.
+export function startGroupSync(login: StudentLogin): () => void {
+  const key = groupKey(login);
+  let p = pollers.get(key);
+  if (!p) {
+    const created = { count: 0, timer: null as ReturnType<typeof setTimeout> | null, stopped: false };
+    p = created;
+    pollers.set(key, created);
+    const e = entryOf(login);
+    const tick = async () => {
+      await pollOnce(e);
+      if (!created.stopped) created.timer = setTimeout(tick, POLL_MS);
+    };
+    void tick();
+  }
+  p.count++;
+  return () => {
+    const cur = pollers.get(key);
+    if (!cur) return;
+    cur.count--;
+    if (cur.count <= 0) {
+      cur.stopped = true;
+      if (cur.timer) clearTimeout(cur.timer);
+      pollers.delete(key);
+    }
+  };
+}
+
+// 지금 단계의 장면을 서버에 남긴다. 반환값은 그대로 쓰고, 저장은 뒤에서 한다.
 export function saveSnapshot(login: StudentLogin, stage: number, state: GroupState): Snapshot {
   const snapshot: Snapshot = { stage, savedAt: new Date().toISOString(), state };
-  window.localStorage.setItem(snapshotKey(login, stage), JSON.stringify(snapshot));
+  const e = entryOf(login);
+  if (e.flushTimer) {
+    clearTimeout(e.flushTimer);
+    flushPatch(e);
+  }
+  enqueue(e, async () => {
+    const r = await api("/api/group/submit", "POST", { stage, state });
+    if (!r.ok) handleFailure(e, r);
+  });
   return snapshot;
 }
 

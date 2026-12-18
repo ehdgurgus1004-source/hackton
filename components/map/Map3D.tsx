@@ -1,15 +1,16 @@
 "use client";
 
-// DESIGN.md 8장 '3D 둘러보기'. 완성된 지도를 상자와 단순한 도형으로 세워 돌려 보는 보기 전용 화면.
-// 놓기, 옮기기, 규칙 검사는 하지 않는다. 모델 파일은 쓰지 않는다.
+// DESIGN.md 8장 3D 지도. 상자와 단순한 도형으로 세운 3D 지도. 모델 파일은 쓰지 않는다.
+// 이 파일은 그리기와 칸 고르기(누르기)만 한다. editable이면 칸을 짧게 누를 때 onCellTap을 부르고,
+// 놓기/옮기기/규칙 검사는 부르는 쪽이 lib/placement.ts, lib/rules.ts로 한다. 배치는 props로만 받는다.
 import { OrbitControls } from "@react-three/drei";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import * as THREE from "three";
 import { FACILITY_BY_ID, type FacilityId } from "@/data/facilities";
 import type { Resident } from "@/data/residents";
 import type { TerrainId } from "@/data/terrains";
-import { LANDUSE_KINDS, MAP_HEIGHT, MAP_WIDTH, getTerrainGrid, type CellKind } from "@/lib/map";
+import { LANDUSE_KINDS, getTerrainGrid, type CellKind } from "@/lib/map";
 import {
   FLOOR_HEIGHT,
   WINDOW_COLOR,
@@ -18,7 +19,20 @@ import {
   type BuildingModel,
   type FlatKind,
 } from "@/lib/model3d";
-import { cellKey, type Landuse, type PlacedFacility } from "@/lib/rules";
+import {
+  MAX_DISTANCE,
+  MAX_POLAR_ANGLE,
+  MIN_DISTANCE,
+  cellCenter,
+  clampCameraY,
+  clampTarget,
+  isTap,
+  type PointerSample,
+} from "@/lib/mapEdit";
+import { cellKey, type Cell, type Landuse, type PlacedFacility } from "@/lib/rules";
+import { registerCellResolver } from "@/components/map/cellPick";
+
+export type CellTone = Cell & { tone: "ok" | "bad" };
 
 export type Map3DProps = {
   terrainId: TerrainId;
@@ -26,6 +40,18 @@ export type Map3DProps = {
   landuse: Landuse;
   residents: Resident[];
   problemCells: { x: number; y: number }[];
+  residentsWithQuestion?: Set<string>;
+  defaultShowLanduse?: boolean;
+  defaultShowProblems?: boolean;
+  // 편집: 칸을 짧게 누르면 부른다(끌면 카메라가 돈다). onHoverCell은 마우스가 칸 위를 지날 때.
+  onCellTap?: (cell: Cell) => void;
+  onHoverCell?: (cell: Cell | null) => void;
+  highlight?: CellTone | null;
+  flash?: Cell | null;
+  selectedCell?: Cell | null;
+  selectedFacilityId?: string | null;
+  hint?: string;
+  onFatal?: () => void;
 };
 
 type CameraView = "start" | "top" | "south";
@@ -33,16 +59,11 @@ type CameraView = "start" | "top" | "south";
 const CAMERA: Record<CameraView, [number, number, number]> = {
   start: [9, 11, 13],
   top: [0, 20, 0.01],
-  south: [0, 5, 15],
+  south: [0, 6, 14],
 };
 
 const SKY = "#dcefff";
 const WALL_SIZE = 0.75;
-
-// 칸 (x, y)의 가운데. 왼쪽 위 (0,0)이 북서쪽, y가 커지면 남쪽(+z)이다.
-function cellCenter(x: number, y: number): [number, number] {
-  return [x - MAP_WIDTH / 2 + 0.5, y - MAP_HEIGHT / 2 + 0.5];
-}
 
 // "rgba(r, g, b, a)"를 three가 쓰는 색과 투명도로 나눈다.
 function parseRgba(css: string): { color: string; opacity: number } {
@@ -93,14 +114,20 @@ function TerrainCell({ kind, x, y }: { kind: CellKind; x: number; y: number }) {
   if (kind === "M") {
     // 위가 좁은 사각뿔: 4각 원기둥을 45도 돌려 칸에 맞춘다.
     return (
-      <mesh position={[cx, height / 2, cz]} rotation={[0, Math.PI / 4, 0]} castShadow receiveShadow>
+      <mesh
+        position={[cx, height / 2, cz]}
+        rotation={[0, Math.PI / 4, 0]}
+        userData={{ cell: [x, y] }}
+        castShadow
+        receiveShadow
+      >
         <cylinderGeometry args={[0.16, Math.SQRT1_2, height, 4]} />
         <Lambert color={color} flatShading />
       </mesh>
     );
   }
   return (
-    <group>
+    <group userData={{ cell: [x, y] }}>
       <Box size={[1, height, 1]} position={[cx, height / 2, cz]} color={color} />
       {kind === "F" &&
         (
@@ -377,11 +404,11 @@ function LabelLayer({ labels, refs }: { labels: Label[]; refs: { current: (HTMLS
   );
 }
 
-function FacilityOnMap({ facility, ground }: { facility: PlacedFacility; ground: number }) {
+function FacilityOnMap({ facility, ground, selected }: { facility: PlacedFacility; ground: number; selected: boolean }) {
   const [cx, cz] = cellCenter(facility.x, facility.y);
   const model = facilityModel(facility.type);
   return (
-    <group position={[cx, ground, cz]}>
+    <group position={[cx, ground + (selected ? 0.12 : 0), cz]} userData={{ cell: [facility.x, facility.y] }}>
       {model.kind === "building" ? <Building model={model} /> : <FlatFacility shape={model.shape} />}
     </group>
   );
@@ -393,7 +420,7 @@ const PIN_OFFSET = 0.3;
 function ResidentPin({ resident, ground, color }: { resident: Resident; ground: number; color: string }) {
   const [cx, cz] = cellCenter(resident.home.x, resident.home.y);
   return (
-    <group position={[cx + PIN_OFFSET, ground, cz + PIN_OFFSET]}>
+    <group position={[cx + PIN_OFFSET, ground, cz + PIN_OFFSET]} userData={{ cell: [resident.home.x, resident.home.y] }}>
       <mesh position={[0, 0.35, 0]} castShadow>
         <cylinderGeometry args={[0.025, 0.025, 0.7, 8]} />
         <Lambert color="#333333" />
@@ -405,6 +432,7 @@ function ResidentPin({ resident, ground, color }: { resident: Resident; ground: 
     </group>
   );
 }
+
 function OverlayPlate({ x, y, top, color, opacity }: { x: number; y: number; top: number; color: string; opacity: number }) {
   const [cx, cz] = cellCenter(x, y);
   return (
@@ -413,6 +441,150 @@ function OverlayPlate({ x, y, top, color, opacity }: { x: number; y: number; top
       <meshBasicMaterial color={color} transparent opacity={opacity} depthWrite={false} />
     </mesh>
   );
+}
+
+// 고른 칸, 놓을 수 있는지 보여 주는 칸, 놓기를 막은 칸의 표시: 칸 테두리 네 줄과 반투명 판.
+// 건물에 가려지지 않게 깊이를 무시하고 맨 위에 그린다.
+function CellFrame({
+  x,
+  y,
+  top,
+  color,
+  width = 0.07,
+  plate = 0,
+}: {
+  x: number;
+  y: number;
+  top: number;
+  color: string;
+  width?: number;
+  plate?: number;
+}) {
+  const [cx, cz] = cellCenter(x, y);
+  const y0 = top + 0.03;
+  const half = 0.5 - width / 2;
+  const bar = (key: string, size: [number, number, number], pos: [number, number, number]) => (
+    <mesh key={key} position={pos} renderOrder={20}>
+      <boxGeometry args={size} />
+      <meshBasicMaterial color={color} depthTest={false} transparent />
+    </mesh>
+  );
+  return (
+    <group>
+      {bar("n", [1, 0.04, width], [cx, y0, cz - half])}
+      {bar("s", [1, 0.04, width], [cx, y0, cz + half])}
+      {bar("w", [width, 0.04, 1], [cx - half, y0, cz])}
+      {bar("e", [width, 0.04, 1], [cx + half, y0, cz])}
+      {plate > 0 && (
+        <mesh position={[cx, y0, cz]} rotation={[-Math.PI / 2, 0, 0]} renderOrder={19}>
+          <planeGeometry args={[0.96, 0.96]} />
+          <meshBasicMaterial color={color} transparent opacity={plate} depthTest={false} depthWrite={false} />
+        </mesh>
+      )}
+    </group>
+  );
+}
+
+// ---------- 칸 고르기: 짧게 누르면 고르기, 끌면 카메라 돌리기 ----------
+
+// 화면 좌표 아래의 칸을 찾아 주고(광선), 짧게 눌렀을 때만 onTap을 부른다. 두 손가락(확대, 이동)은 무시한다.
+function CellPicker({
+  pickRef,
+  onTap,
+  onHover,
+}: {
+  pickRef: RefObject<THREE.Group | null>;
+  onTap?: (cell: Cell) => void;
+  onHover?: (cell: Cell | null) => void;
+}) {
+  const gl = useThree((s) => s.gl);
+  const camera = useThree((s) => s.camera);
+  const raycaster = useMemo(() => new THREE.Raycaster(), []);
+  const ndc = useMemo(() => new THREE.Vector2(), []);
+  const handlers = useRef({ onTap, onHover });
+  useEffect(() => {
+    handlers.current = { onTap, onHover };
+  });
+
+  useEffect(() => {
+    const el = gl.domElement;
+    const cellAt = (cx: number, cy: number): Cell | null => {
+      const root = pickRef.current;
+      const rect = el.getBoundingClientRect();
+      if (!root || cx < rect.left || cx > rect.right || cy < rect.top || cy > rect.bottom) return null;
+      ndc.set(((cx - rect.left) / rect.width) * 2 - 1, -((cy - rect.top) / rect.height) * 2 + 1);
+      raycaster.setFromCamera(ndc, camera);
+      for (const hit of raycaster.intersectObject(root, true)) {
+        for (let o: THREE.Object3D | null = hit.object; o && o !== root; o = o.parent) {
+          const c = o.userData.cell as [number, number] | undefined;
+          if (c) return { x: c[0], y: c[1] };
+        }
+      }
+      return null;
+    };
+
+    const unregister = registerCellResolver((cx, cy) =>
+      document.elementFromPoint(cx, cy) === el ? cellAt(cx, cy) : null,
+    );
+
+    const downs = new Map<number, PointerSample & { cancelled: boolean }>();
+    let hover = "";
+    const onDown = (e: PointerEvent) => {
+      downs.set(e.pointerId, { x: e.clientX, y: e.clientY, t: e.timeStamp, cancelled: false });
+      if (downs.size > 1) downs.forEach((d) => (d.cancelled = true));
+    };
+    const onUp = (e: PointerEvent) => {
+      const down = downs.get(e.pointerId);
+      downs.delete(e.pointerId);
+      if (!down || down.cancelled || !isTap(down, { x: e.clientX, y: e.clientY, t: e.timeStamp })) return;
+      const cell = cellAt(e.clientX, e.clientY);
+      if (cell) handlers.current.onTap?.(cell);
+    };
+    const onCancel = (e: PointerEvent) => {
+      downs.delete(e.pointerId);
+    };
+    const onMove = (e: PointerEvent) => {
+      if (e.pointerType !== "mouse" || e.buttons !== 0 || !handlers.current.onHover) return;
+      const cell = cellAt(e.clientX, e.clientY);
+      const key = cell ? `${cell.x},${cell.y}` : "";
+      if (key === hover) return;
+      hover = key;
+      handlers.current.onHover(cell);
+    };
+    const onLeave = () => {
+      if (hover) handlers.current.onHover?.(null);
+      hover = "";
+    };
+
+    el.addEventListener("pointerdown", onDown);
+    el.addEventListener("pointerup", onUp);
+    el.addEventListener("pointercancel", onCancel);
+    el.addEventListener("pointermove", onMove);
+    el.addEventListener("pointerleave", onLeave);
+    return () => {
+      unregister();
+      el.removeEventListener("pointerdown", onDown);
+      el.removeEventListener("pointerup", onUp);
+      el.removeEventListener("pointercancel", onCancel);
+      el.removeEventListener("pointermove", onMove);
+      el.removeEventListener("pointerleave", onLeave);
+    };
+  }, [gl, camera, raycaster, ndc, pickRef]);
+
+  return null;
+}
+
+// 돌리는 중심을 지도 안에 가두고 카메라가 땅 밑으로 내려가지 않게 한다.
+function CameraLimits() {
+  const controls = useThree((s) => s.controls) as unknown as { target: THREE.Vector3 } | null;
+  useFrame(({ camera }) => {
+    if (controls) {
+      const [tx, tz] = clampTarget(controls.target.x, controls.target.z);
+      controls.target.set(tx, 0, tz);
+    }
+    camera.position.y = clampCameraY(camera.position.y);
+  });
+  return null;
 }
 
 // ---------- 카메라 ----------
@@ -440,16 +612,35 @@ function CameraRig({ view, nonce }: { view: CameraView; nonce: number }) {
 
 // ---------- 전체 ----------
 
-export default function Map3D({ terrainId, facilities, landuse, residents, problemCells }: Map3DProps) {
+export default function Map3D({
+  terrainId,
+  facilities,
+  landuse,
+  residents,
+  problemCells,
+  residentsWithQuestion,
+  defaultShowLanduse = false,
+  defaultShowProblems = false,
+  onCellTap,
+  onHoverCell,
+  highlight,
+  flash,
+  selectedCell,
+  selectedFacilityId,
+  hint,
+  onFatal,
+}: Map3DProps) {
   const grid = useMemo(() => getTerrainGrid(terrainId), [terrainId]);
   const [view, setView] = useState<{ view: CameraView; nonce: number }>({ view: "start", nonce: 0 });
-  const [showLanduse, setShowLanduse] = useState(false);
-  const [showProblems, setShowProblems] = useState(false);
+  const [showLanduse, setShowLanduse] = useState(defaultShowLanduse);
+  const [showProblems, setShowProblems] = useState(defaultShowProblems);
+  const pickRef = useRef<THREE.Group>(null);
 
   const groundAt = (x: number, y: number) => terrainShape(grid[y][x]).height;
   const facilityCells = new Set(facilities.map((f) => cellKey(f.x, f.y)));
   const residentGround = (r: Resident) =>
     terrainShape(grid[r.home.y][r.home.x]).height + (facilityCells.has(cellKey(r.home.x, r.home.y)) ? 0.05 : 0);
+  const selectedFacility = selectedFacilityId ? facilities.find((f) => f.id === selectedFacilityId) : undefined;
 
   const labelRefs = useRef<(HTMLSpanElement | null)[]>([]);
   const labels = useMemo<Label[]>(() => {
@@ -469,12 +660,12 @@ export default function Map3D({ terrainId, facilities, landuse, residents, probl
       out.push({
         key: `r-${r.id}`,
         at: [cx + PIN_OFFSET, ground(r.home.x, r.home.y) + 1.05, cz + PIN_OFFSET],
-        text: `🧑 ${r.name}`,
+        text: `🧑 ${r.name}${residentsWithQuestion?.has(r.id) ? " ❗" : ""}`,
         tone: "resident",
       });
     }
     return out;
-  }, [facilities, residents, grid]);
+  }, [facilities, residents, residentsWithQuestion, grid]);
 
   function goTo(v: CameraView) {
     setView((prev) => ({ view: v, nonce: prev.nonce + 1 }));
@@ -485,7 +676,17 @@ export default function Map3D({ terrainId, facilities, landuse, residents, probl
 
   return (
     <div className="relative h-full w-full">
-      <Canvas shadows="soft" camera={{ position: CAMERA.start, fov: 45, near: 0.1, far: 200 }} dpr={[1, 2]}>
+      <Canvas
+        shadows="soft"
+        camera={{ position: CAMERA.start, fov: 45, near: 0.1, far: 200 }}
+        dpr={[1, 2]}
+        onCreated={({ gl }) => {
+          gl.domElement.addEventListener("webglcontextlost", (e) => {
+            e.preventDefault();
+            onFatal?.();
+          });
+        }}
+      >
         <color attach="background" args={[SKY]} />
         <ambientLight intensity={1.4} />
         <directionalLight
@@ -500,20 +701,22 @@ export default function Map3D({ terrainId, facilities, landuse, residents, probl
           shadow-bias={-0.0005}
         />
 
-        {grid.map((row, y) => row.map((kind, x) => <TerrainCell key={cellKey(x, y)} kind={kind} x={x} y={y} />))}
+        <group ref={pickRef}>
+          {grid.map((row, y) => row.map((kind, x) => <TerrainCell key={cellKey(x, y)} kind={kind} x={x} y={y} />))}
 
-        {facilities.map((f) => (
-          <FacilityOnMap key={f.id} facility={f} ground={groundAt(f.x, f.y)} />
-        ))}
+          {facilities.map((f) => (
+            <FacilityOnMap key={f.id} facility={f} ground={groundAt(f.x, f.y)} selected={f.id === selectedFacilityId} />
+          ))}
 
-        {residents.map((r, i) => (
-          <ResidentPin
-            key={r.id}
-            resident={r}
-            ground={residentGround(r)}
-            color={PIN_COLORS[i % PIN_COLORS.length]}
-          />
-        ))}
+          {residents.map((r, i) => (
+            <ResidentPin
+              key={r.id}
+              resident={r}
+              ground={residentGround(r)}
+              color={PIN_COLORS[i % PIN_COLORS.length]}
+            />
+          ))}
+        </group>
 
         {showLanduse &&
           Object.entries(landuse).map(([key, kind]) => {
@@ -535,17 +738,44 @@ export default function Map3D({ terrainId, facilities, landuse, residents, probl
             />
           ))}
 
+        {selectedCell && grid[selectedCell.y]?.[selectedCell.x] !== undefined && (
+          <CellFrame x={selectedCell.x} y={selectedCell.y} top={groundAt(selectedCell.x, selectedCell.y)} color="#facc15" plate={0.3} />
+        )}
+        {selectedFacility && (
+          <CellFrame x={selectedFacility.x} y={selectedFacility.y} top={groundAt(selectedFacility.x, selectedFacility.y)} color="#facc15" width={0.12} />
+        )}
+        {highlight && grid[highlight.y]?.[highlight.x] !== undefined && (
+          <CellFrame
+            x={highlight.x}
+            y={highlight.y}
+            top={groundAt(highlight.x, highlight.y)}
+            color={highlight.tone === "ok" ? "#16a34a" : "#dc2626"}
+            plate={0.4}
+          />
+        )}
+        {flash && grid[flash.y]?.[flash.x] !== undefined && (
+          <CellFrame x={flash.x} y={flash.y} top={groundAt(flash.x, flash.y)} color="#dc2626" width={0.14} plate={0.6} />
+        )}
+
         <OrbitControls
           makeDefault
           enableDamping
-          minDistance={4}
-          maxDistance={50}
-          maxPolarAngle={(80 * Math.PI) / 180}
+          minDistance={MIN_DISTANCE}
+          maxDistance={MAX_DISTANCE}
+          maxPolarAngle={MAX_POLAR_ANGLE}
         />
         <CameraRig view={view.view} nonce={view.nonce} />
+        <CameraLimits />
+        <CellPicker pickRef={pickRef} onTap={onCellTap} onHover={onHoverCell} />
         <LabelProjector labels={labels} refs={labelRefs} />
       </Canvas>
       <LabelLayer labels={labels} refs={labelRefs} />
+
+      {hint && (
+        <p className="pointer-events-none absolute top-2 left-2 max-w-[70%] rounded border border-neutral-700 bg-white/85 px-2 py-1 text-sm text-neutral-900">
+          {hint}
+        </p>
+      )}
 
       <div className="absolute bottom-3 left-3 flex flex-wrap gap-2" aria-label="카메라 위치">
         <button type="button" onClick={() => goTo("top")} className={toggleClass(false)}>

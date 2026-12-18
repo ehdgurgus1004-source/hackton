@@ -4,7 +4,7 @@ import { useCallback, useMemo, useState, useSyncExternalStore } from "react";
 import InterviewDialog from "@/components/stage2/InterviewDialog";
 import RequestModal from "@/components/stage2/RequestModal";
 import { VERDICT_LABEL } from "@/components/stage2/ResidentAnswer";
-import FlatMap from "@/components/map/FlatMap";
+import MapWorkspace from "@/components/map/MapWorkspace";
 import { FACILITY_BY_ID } from "@/data/facilities";
 import { getResidents, RESIDENT_BY_ID } from "@/data/residents";
 import { addRequest, residentsWithoutRequest } from "@/lib/interview";
@@ -98,7 +98,7 @@ export default function InterviewStage({ login, interviewResidents }: Props) {
     const submitted = { ...s, interviewSubmittedAt: new Date().toISOString() };
     writeGroupState(login, submitted);
     saveSnapshot(login, 2, submitted);
-    setSubmitMessage("제출했어요. 이제 3단계 탭에서 부탁을 지키며 도시를 지어 보세요.");
+    setSubmitMessage("제출했어요. 선생님이 3단계를 열어 주시면 부탁을 지키며 도시를 지어 보세요.");
   }
 
   const answers = s.interview.filter((m) => m.role === "resident" && !m.reported);
@@ -114,7 +114,7 @@ export default function InterviewStage({ login, interviewResidents }: Props) {
           <p className="text-sm text-neutral-700">
             지도에서 🧑 주민을 눌러 인터뷰하세요. 답이 맞는지는 모둠이 카드의 자료와 견주어 판정해요.
           </p>
-          <FlatMap
+          <MapWorkspace
             terrainId={login.terrainId}
             facilities={s.facilities}
             landuse={s.landuse}

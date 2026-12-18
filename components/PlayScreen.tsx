@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useSyncExternalStore } from "react";
 import InterviewStage, { type InterviewResidentView } from "@/components/stage2/InterviewStage";
 import Map3DButton from "@/components/map/Map3DButton";
 import SocialStage from "@/components/stage1/SocialStage";
@@ -9,25 +9,45 @@ import TerrainPreview from "@/components/map/TerrainPreview";
 import TechStage from "@/components/stage3/TechStage";
 import { TERRAINS } from "@/data/terrains";
 import { CELL_KINDS, CELL_KIND_ORDER } from "@/lib/map";
-import { clearStudentLogin, readStudentLogin, subscribeStudentLogin } from "@/lib/store";
+import {
+  clearStudentLogin,
+  dismissSyncNotice,
+  readOpenStage,
+  readStudentLogin,
+  readSyncNotice,
+  startGroupSync,
+  subscribeStudentLogin,
+} from "@/lib/store";
 
 // 서버에서는 아직 모르므로 undefined, 브라우저에서 로그인이 없으면 null.
 const getServerSnapshot = () => undefined;
 
-const STAGE_TABS = [
-  { stage: 1, label: "1단계 사회 · 문제 찾기" },
-  { stage: 2, label: "2단계 가정 · 인터뷰" },
-  { stage: 3, label: "3단계 기술 · 도시 짓기" },
-] as const;
+const STAGE_NAMES: Record<number, string> = {
+  1: "1단계 사회 · 문제 찾기",
+  2: "2단계 가정 · 인터뷰",
+  3: "3단계 기술 · 도시 짓기",
+};
 
 export default function PlayScreen({ interviewResidents }: { interviewResidents: InterviewResidentView[] }) {
   const router = useRouter();
   const login = useSyncExternalStore(subscribeStudentLogin, readStudentLogin, getServerSnapshot);
-  const [stage, setStage] = useState<1 | 2 | 3>(1);
+  const getOpenStage = useCallback(() => (login ? readOpenStage(login) : null), [login]);
+  // 어느 단계를 보여 줄지는 서버가 정한다. 학생이 바꾸는 길은 없다.
+  const openStage = useSyncExternalStore(subscribeStudentLogin, getOpenStage, getServerSnapshot);
+  const notice = useSyncExternalStore(subscribeStudentLogin, readSyncNotice, getServerSnapshot);
 
   useEffect(() => {
     if (login === null) router.replace("/");
   }, [login, router]);
+
+  useEffect(() => (login ? startGroupSync(login) : undefined), [login]);
+
+  useEffect(() => {
+    if (notice?.authLost) {
+      clearStudentLogin();
+      dismissSyncNotice();
+    }
+  }, [notice]);
 
   if (!login) {
     return <p className="p-8 text-center text-neutral-600">불러오는 중…</p>;
@@ -62,26 +82,33 @@ export default function PlayScreen({ interviewResidents }: { interviewResidents:
         </div>
       </header>
 
-      <nav aria-label="수업 단계" className="flex flex-wrap gap-2">
-        {STAGE_TABS.map((t) => (
-          <button
-            key={t.stage}
-            type="button"
-            onClick={() => setStage(t.stage)}
-            aria-current={stage === t.stage ? "page" : undefined}
-            className={`border-2 border-neutral-900 px-4 py-2 font-bold ${
-              stage === t.stage ? "bg-neutral-900 text-white" : "bg-white text-neutral-900"
-            }`}
-          >
-            {t.label}
+      {notice && !notice.authLost && (
+        <p role="alert" className="flex items-center justify-between gap-3 border-2 border-red-700 bg-red-50 px-3 py-2 text-red-800">
+          <span>{notice.text}</span>
+          <button type="button" onClick={dismissSyncNotice} className="font-bold underline">
+            닫기
           </button>
-        ))}
+        </p>
+      )}
+
+      <nav aria-label="수업 단계" className="flex flex-wrap items-center gap-2">
+        {openStage ? (
+          <span className="border-2 border-neutral-900 bg-neutral-900 px-4 py-2 font-bold text-white">
+            {STAGE_NAMES[openStage]}
+          </span>
+        ) : null}
         <Map3DButton login={login} />
       </nav>
 
-      {stage === 1 ? (
+      {openStage === null || openStage === undefined ? (
+        <p className="p-8 text-center text-neutral-600">불러오는 중…</p>
+      ) : openStage === 0 ? (
+        <p className="border-2 border-dashed border-neutral-400 p-8 text-center text-xl font-bold">
+          선생님이 열어 주시면 시작해요. 잠깐만 기다려 주세요.
+        </p>
+      ) : openStage === 1 ? (
         <SocialStage login={login} />
-      ) : stage === 2 ? (
+      ) : openStage === 2 ? (
         <InterviewStage login={login} interviewResidents={interviewResidents} />
       ) : (
         <TechStage login={login} />
