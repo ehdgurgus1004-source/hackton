@@ -16,9 +16,12 @@ import {
   ProblemsSection,
   RecorderSection,
   RequestsSection,
+  SurveySection,
   TerrainEditsSection,
   VerdictSection,
 } from "@/components/portfolio/SceneSections";
+import { overlapOf, type CentralProblemValue } from "@/components/stage1/SurveyOverview";
+import type { SurveyMark } from "@/lib/survey";
 import { getResidents } from "@/data/residents";
 import type { Evaluation } from "@/lib/evaluation";
 import { TERRAINS } from "@/data/terrains";
@@ -48,15 +51,18 @@ type Detail = {
   snapshots: { stage: number; savedAt: string; state: PortfolioState | null }[];
   comments: { id: string; x: number | null; y: number | null; text: string; readAt: string | null; createdAt: string }[];
   achievements: { subject: string; text: string }[];
+  // 주민 조사를 하지 않은 모둠은 점이 없고 centralProblem도 없다.
+  survey?: { step: number; marks: SurveyMark[]; centralProblem: CentralProblemValue | null };
 };
 
-type Layer = "landuse" | "facilities" | "residents" | "problems" | "edits" | "comments";
+type Layer = "landuse" | "facilities" | "residents" | "problems" | "edits" | "comments" | "survey";
 
 const LAYERS: { id: Layer; name: string }[] = [
   { id: "landuse", name: "토지이용" },
   { id: "facilities", name: "시설" },
   { id: "residents", name: "주민 집" },
   { id: "problems", name: "문제 표시" },
+  { id: "survey", name: "조사 점" },
   { id: "edits", name: "바꾼 땅" },
   { id: "comments", name: "코멘트 칸" },
 ];
@@ -78,7 +84,7 @@ export default function GroupDetail({ groupId }: { groupId: string }) {
   const router = useRouter();
   const [data, setData] = useState<Detail | null>(null);
   const [error, setError] = useState("");
-  const [layers, setLayers] = useState<Set<Layer>>(new Set(["landuse", "facilities", "residents", "problems", "edits", "comments"]));
+  const [layers, setLayers] = useState<Set<Layer>>(new Set(["landuse", "facilities", "residents", "problems", "edits", "comments", "survey"]));
   const [cell, setCell] = useState<{ x: number; y: number } | null>(null);
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
@@ -143,6 +149,8 @@ export default function GroupDetail({ groupId }: { groupId: string }) {
 
   const commentCells = data.comments.filter((c) => c.x !== null && c.y !== null).map((c) => ({ x: c.x as number, y: c.y as number, label: "💬" }));
   const marks = [...(on("problems") ? problemCells(records.problems) : []), ...(on("comments") ? commentCells : [])];
+  const surveyMarks = data.survey?.marks ?? [];
+  const centralProblem = data.survey?.centralProblem ?? null;
 
   async function send() {
     if (sending || !text.trim()) return;
@@ -210,6 +218,7 @@ export default function GroupDetail({ groupId }: { groupId: string }) {
             facilities={on("facilities") ? group.facilities : []}
             residents={on("residents") ? residents : []}
             problemCells={marks}
+            surveyLayer={on("survey") && surveyMarks.length > 0 ? { dots: surveyMarks, overlap: overlapOf(surveyMarks), picked: centralProblem?.cells } : undefined}
             terrainEdits={on("edits") ? group.terrainEdits : undefined}
             selectedCell={cell}
             onCellClick={(x, y) => setCell((c) => (c && c.x === x && c.y === y ? null : { x, y }))}
@@ -317,6 +326,7 @@ export default function GroupDetail({ groupId }: { groupId: string }) {
         <h2 className="text-lg font-bold">모둠 기록</h2>
         <div className="grid gap-4 md:grid-cols-2">
           <div className="flex flex-col gap-3">
+            <SurveySection terrainId={group.terrainId} marks={surveyMarks} centralProblem={centralProblem} />
             <ProblemsSection problems={records.problems} problemList={records.problemList} />
             <LanduseSection landuse={group.landuse} reason={records.landuseReason} />
             <RecorderSection recorder={records.recorder} />

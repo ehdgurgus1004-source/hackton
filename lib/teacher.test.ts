@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { getResidents } from "@/data/residents";
-import { achievementSection, conversationRows, groupAlerts, groupStats, parseComment, reopenRecorder } from "@/lib/teacher";
+import { achievementSection, conversationRows, groupAlerts, groupStats, parseComment, reopenRecorder, surveyBoard } from "@/lib/teacher";
 
 const turn = (question: string, askedAt: string) => ({ question, fallback: true, answer: "답", decision: "keep", askedAt });
 
@@ -68,6 +68,17 @@ describe("reopenRecorder", () => {
     const out = reopenRecorder({ recorder: { evidence: t, map: t } }, "evidence");
     expect(out).toEqual({ recorder: { map: t }, recorderHistory: [{ step: "evidence", turn: t }] });
     expect(reopenRecorder({ recorder: {} }, "map")).toBeNull();
+  });
+});
+
+describe("surveyBoard", () => {
+  it("주민별 점 수와 지금 주민 이름을 모은다", () => {
+    const board = surveyBoard(2, "gimpo", [{ residentNo: 1 }, { residentNo: 2 }, { residentNo: 2 }]);
+    expect(board).toMatchObject({ step: 2, counts: [1, 2, 0, 0], total: 3, currentName: "이준호" });
+  });
+  it("조사 중이 아니면 지금 주민이 없다", () => {
+    expect(surveyBoard(0, "gimpo", []).currentName).toBeNull();
+    expect(surveyBoard(5, "gimpo", []).currentName).toBeNull();
   });
 });
 

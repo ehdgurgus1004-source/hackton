@@ -44,6 +44,7 @@ export type GroupRow = {
   terrain_id: string;
   open_stage: number;
   read_only: boolean;
+  survey_step?: number;
   state: Record<string, unknown>;
   updated_at: string;
 };

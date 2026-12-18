@@ -6,7 +6,8 @@ import { readKnowledge } from "@/lib/knowledge";
 import { verdictSummary } from "@/lib/portfolio";
 import { normalizeEvaluation } from "@/lib/evaluation";
 import { achievementSection, conversationRows, stateRequests } from "@/lib/teacher";
-import { groupView, readPlacements, readTeacherGroup } from "@/lib/teacherServer";
+import { groupView, readPlacements, readSurveyMarks, readTeacherGroup } from "@/lib/teacherServer";
+import { surveyStepOf } from "@/lib/survey";
 import type { TerrainId } from "@/data/terrains";
 
 export async function GET(_request: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -17,19 +18,22 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
   if (found instanceof Response) return found;
   const { group, isExample } = found;
 
-  const [placements, snapshots, comments] = await Promise.all([
+  const [placements, snapshots, comments, surveyMarks] = await Promise.all([
     readPlacements([group.id]),
     db().from("snapshots").select("stage, state, created_at").eq("group_id", group.id).order("stage"),
     db().from("comments").select("id, x, y, text, read_at, created_at").eq("group_id", group.id).order("created_at"),
+    readSurveyMarks([group.id]),
   ]);
-  if (!placements || snapshots.error || comments.error) return jsonError(500, "모둠 기록을 읽지 못했어요.");
+  if (!placements || !surveyMarks || snapshots.error || comments.error) return jsonError(500, "모둠 기록을 읽지 못했어요.");
 
   const unread = (comments.data ?? []).filter((c) => !c.read_at).length;
   const state = group.state ?? {};
   return Response.json({
     isExample,
-    group: groupView(group, placements, unread),
+    group: groupView(group, placements, unread, surveyMarks),
     conversation: conversationRows(state),
+    // 주민 조사를 하지 않은 모둠은 점이 없고 centralProblem도 없다.
+    survey: { step: surveyStepOf(group), marks: surveyMarks, centralProblem: state.centralProblem ?? null },
     records: {
       problems: Array.isArray(state.problems) ? state.problems : [],
       problemList: typeof state.problemList === "string" ? state.problemList : "",

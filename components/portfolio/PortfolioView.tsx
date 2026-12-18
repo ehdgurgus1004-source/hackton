@@ -4,7 +4,9 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import "./portfolio.css";
-import { DecisionsSection, EvaluationSection, FacilitiesSection, LanduseSection, ProblemsSection, RecorderSection, RequestsSection, TerrainEditsSection, VerdictSection, Block, Empty } from "@/components/portfolio/SceneSections";
+import { DecisionsSection, EvaluationSection, FacilitiesSection, LanduseSection, ProblemsSection, RecorderSection, RequestsSection, SurveySection, TerrainEditsSection, VerdictSection, Block, Empty } from "@/components/portfolio/SceneSections";
+import type { CentralProblemValue } from "@/components/stage1/SurveyOverview";
+import type { SurveyMark } from "@/lib/survey";
 import FlatMap from "@/components/map/FlatMap";
 import { getResidents } from "@/data/residents";
 import { TERRAINS, type TerrainId } from "@/data/terrains";
@@ -25,6 +27,8 @@ type PortfolioData = {
   state: PortfolioState;
   facilities: PlacedFacility[];
   scenes: Partial<Record<number, PortfolioState>>;
+  surveyMarks?: SurveyMark[] | null;
+  centralProblem?: CentralProblemValue | null;
 };
 
 function Scene({ title, note, map, children }: { title: string; note?: string; map: React.ReactNode; children: React.ReactNode }) {
@@ -111,6 +115,7 @@ export default function PortfolioView() {
         note={s1.fromNow ? "아직 제출 전" : undefined}
         map={<FlatMap terrainId={data.terrainId} landuse={s1.state.landuse} problemCells={problemCells(s1.state.problems)} />}
       >
+        <SurveySection terrainId={data.terrainId} marks={data.surveyMarks ?? undefined} centralProblem={data.centralProblem} />
         <ProblemsSection problems={s1.state.problems} problemList={s1.state.problemList} />
         <LanduseSection landuse={s1.state.landuse} reason={s1.state.landuseReason} />
         <RecorderSection recorder={s1.state.recorder} />

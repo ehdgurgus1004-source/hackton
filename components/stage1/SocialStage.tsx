@@ -5,6 +5,8 @@ import MapWorkspace from "@/components/map/MapWorkspace";
 import { cellAtPoint } from "@/components/map/cellPick";
 import ProblemModal from "@/components/stage1/ProblemModal";
 import RecorderBox from "@/components/stage1/RecorderBox";
+import { overlapOf, SurveyReadOnly } from "@/components/stage1/SurveyOverview";
+import type { SurveyData } from "@/components/stage1/SurveyStage";
 import { getResidents } from "@/data/residents";
 import type { LanduseKind, ProblemType } from "@/data/seeds";
 import { TERRAINS } from "@/data/terrains";
@@ -33,7 +35,7 @@ type Tool = "problem" | LanduseKind | "erase";
 
 const getServerSnapshot = () => undefined;
 
-export default function SocialStage({ login }: { login: StudentLogin }) {
+export default function SocialStage({ login, survey }: { login: StudentLogin; survey?: SurveyData }) {
   const subscribe = useCallback((l: () => void) => subscribeGroupState(l), []);
   const getSnapshot = useCallback(() => readGroupState(login), [login]);
   const state = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
@@ -48,6 +50,7 @@ export default function SocialStage({ login }: { login: StudentLogin }) {
   const [notice, setNotice] = useState<string | null>(null);
   const [waiting, setWaiting] = useState<RecorderStep | null>(null);
   const [submitMessage, setSubmitMessage] = useState<string | null>(null);
+  const [showSurveyLayer, setShowSurveyLayer] = useState(false);
   const noticeTimer = useRef<number | null>(null);
 
   const showNotice = useCallback((text: string) => {
@@ -206,6 +209,13 @@ export default function SocialStage({ login }: { login: StudentLogin }) {
 
   function handleSubmit() {
     const s = readGroupState(login);
+    if (survey) {
+      const c = survey.centralProblem;
+      if (!c || !c.type || c.cells.length === 0 || !c.reason.trim()) {
+        setSubmitMessage("조사에서 정한 중심 문제를 적어 주세요.");
+        return;
+      }
+    }
     const problem = socialSubmitProblem(s);
     if (problem) {
       setSubmitMessage(problem);
@@ -232,6 +242,35 @@ export default function SocialStage({ login }: { login: StudentLogin }) {
 
   return (
     <div className="flex flex-col gap-4 pb-16">
+      {survey && (
+        <div className="flex flex-wrap items-center justify-between gap-2 border-2 border-neutral-400 bg-neutral-50 px-3 py-1.5 text-sm">
+          <p>
+            {survey.centralProblem ? (
+              <>
+                우리 모둠의 중심 문제: <b>{survey.centralProblem.type}</b> — {survey.centralProblem.reason}
+              </>
+            ) : (
+              "우리 모둠의 중심 문제: 아직 적지 않았어요."
+            )}
+          </p>
+          <button
+            type="button"
+            aria-pressed={showSurveyLayer}
+            onClick={() => setShowSurveyLayer((v) => !v)}
+            className={`border-2 border-neutral-900 px-2 py-0.5 font-bold ${showSurveyLayer ? "bg-neutral-900 text-white" : "bg-white"}`}
+          >
+            조사 점 참고 {showSurveyLayer ? "끄기" : "켜기"}
+          </button>
+        </div>
+      )}
+      {survey && showSurveyLayer && (
+        <details open className="border-2 border-neutral-400 bg-white p-2">
+          <summary className="cursor-pointer font-bold">참고용 종합 지도 (주민 조사)</summary>
+          <div className="mt-2 max-w-xl">
+            <SurveyReadOnly terrainId={login.terrainId} marks={survey.marks} centralProblem={survey.centralProblem} />
+          </div>
+        </details>
+      )}
       <div className="grid gap-4 lg:grid-cols-[16rem_minmax(0,1fr)_19rem]">
         <details open className="h-fit border-2 border-neutral-900 bg-white p-3">
           <summary className="cursor-pointer text-lg font-bold">지형 카드 · {terrain.name}</summary>
@@ -264,6 +303,11 @@ export default function SocialStage({ login }: { login: StudentLogin }) {
             terrainId={login.terrainId}
             landuse={state.landuse}
             problemCells={state.problems.map((p) => ({ x: p.x, y: p.y, label: p.type }))}
+            surveyLayer={
+              survey && showSurveyLayer && survey.marks.length > 0
+                ? { dots: survey.marks, overlap: overlapOf(survey.marks), picked: survey.centralProblem?.cells }
+                : undefined
+            }
             defaultView="flat"
             showLanduse3D
             showProblems3D

@@ -10,6 +10,17 @@ export type { PlacedFacility };
 
 export type CellMark = { x: number; y: number; tone: "ok" | "bad" };
 
+// 주민 조사(1차시)의 점 층. 주민 번호는 글자와 색으로 함께 보여 준다(색만으로 구분하지 않는다).
+export const SURVEY_DOT_COLORS: Record<number, string> = { 1: "#1d4ed8", 2: "#c2410c", 3: "#7e22ce", 4: "#0f766e" };
+export type SurveyDot = { x: number; y: number; residentNo: number };
+export type SurveyLayer = {
+  dots: SurveyDot[];
+  // "x,y" 칸마다 겹친 주민 수. 2 이상이면 테두리와 숫자로 보여 준다.
+  overlap?: Record<string, number>;
+  // 모둠이 종합 지도에서 고른 칸
+  picked?: string[];
+};
+
 type FlatMapProps = {
   terrainId: TerrainId;
   facilities?: PlacedFacility[];
@@ -27,6 +38,7 @@ type FlatMapProps = {
   problemCells?: { x: number; y: number; label: string }[];
   // 3단계에서 고른 땅. 없으면 원래 지도 그대로 그린다.
   terrainEdits?: TerrainEdits;
+  surveyLayer?: SurveyLayer;
 };
 
 // 평면 보기: 정사각형 칸. 지형은 색, 시설은 emoji. 그림 파일이 없어도 돌아간다.
@@ -47,8 +59,17 @@ export default function FlatMap({
   onCellClick,
   problemCells = [],
   terrainEdits,
+  surveyLayer,
 }: FlatMapProps) {
   const grid = getTerrainGrid(terrainId);
+  const dotsAt = new Map<string, number[]>();
+  for (const d of surveyLayer?.dots ?? []) {
+    const k = cellKey(d.x, d.y);
+    const list = dotsAt.get(k) ?? [];
+    if (!list.includes(d.residentNo)) list.push(d.residentNo);
+    dotsAt.set(k, list.sort((a, b) => a - b));
+  }
+  const pickedCells = new Set(surveyLayer?.picked ?? []);
   const facilityAt = new Map(facilities.map((f) => [cellKey(f.x, f.y), f]));
   const residentAt = new Map(residents.map((r) => [cellKey(r.home.x, r.home.y), r]));
   const problemAt = new Map(problemCells.map((p) => [cellKey(p.x, p.y), p]));
@@ -77,6 +98,10 @@ export default function FlatMap({
           if (resident) parts.push(`${resident.name}의 집`);
           const problem = problemAt.get(key);
           if (problem) parts.push(`문제: ${problem.label}`);
+          const surveyNos = dotsAt.get(key);
+          const overlapCount = surveyLayer?.overlap?.[key] ?? 0;
+          if (surveyNos) parts.push(`조사 점: ${surveyNos.map((n) => `${n}번 주민`).join(", ")}`);
+          if (overlapCount > 1) parts.push(`${overlapCount}명의 점이 겹침`);
           const label = parts.join(", ");
           return (
             <div
@@ -138,6 +163,36 @@ export default function FlatMap({
                     {problem.label}
                   </span>
                 </span>
+              )}
+              {surveyNos && (
+                <span aria-hidden className="pointer-events-none absolute top-0 left-0 z-10 flex flex-wrap gap-px p-px">
+                  {surveyNos.map((n) => (
+                    <span
+                      key={n}
+                      className="flex items-center justify-center rounded-full border border-white font-bold leading-none text-white"
+                      style={{
+                        backgroundColor: SURVEY_DOT_COLORS[n] ?? "#404040",
+                        width: "clamp(10px, 1.5vw, 18px)",
+                        height: "clamp(10px, 1.5vw, 18px)",
+                        fontSize: "clamp(7px, 1vw, 11px)",
+                      }}
+                    >
+                      {n}
+                    </span>
+                  ))}
+                </span>
+              )}
+              {overlapCount > 1 && (
+                <span
+                  aria-hidden
+                  className="pointer-events-none absolute inset-0 z-10 flex items-end justify-end border-neutral-900"
+                  style={{ borderStyle: "solid", borderWidth: Math.min(overlapCount, 4) * 1.5 }}
+                >
+                  <span className="bg-neutral-900 px-0.5 text-[clamp(8px,1vw,11px)] font-bold leading-tight text-white">{overlapCount}</span>
+                </span>
+              )}
+              {pickedCells.has(key) && (
+                <span aria-hidden className="pointer-events-none absolute inset-0 z-20 border-4 border-dashed border-yellow-400 bg-yellow-300/30" />
               )}
               {isHighlight && (
                 <span

@@ -2,6 +2,7 @@
 import { db } from "@/lib/db";
 import { jsonError, requireStudent } from "@/lib/serverAuth";
 import { canWriteStage } from "@/lib/sync";
+import { canSubmitSurvey, surveyStepOf } from "@/lib/survey";
 
 export async function POST(request: Request) {
   const ctx = await requireStudent();
@@ -20,6 +21,11 @@ export async function POST(request: Request) {
   }
   if (!body.state || typeof body.state !== "object" || Array.isArray(body.state)) {
     return jsonError(400, "저장할 내용이 없어요.");
+  }
+  if (body.stage === 1) {
+    const sent = (body.state as Record<string, unknown>).centralProblem;
+    const survey = canSubmitSurvey(surveyStepOf(group), sent ?? group.state?.centralProblem);
+    if (!survey.ok) return jsonError(422, survey.message);
   }
   const { error } = await db()
     .from("snapshots")

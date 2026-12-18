@@ -4,7 +4,7 @@
 // WebGL이 안 되거나 3D에서 오류가 나면 오류 경계에서 평면도 전체 화면으로 자동으로 바꾼다.
 // 시설 놓기, 옮기기, 규칙 검사는 하지 않는다. 눌린 칸과 끌기 이벤트를 부른 쪽(단계 화면)에 넘긴다.
 import { useState, type PointerEvent as ReactPointerEvent } from "react";
-import FlatMap, { type CellMark } from "@/components/map/FlatMap";
+import FlatMap, { type CellMark, type SurveyLayer } from "@/components/map/FlatMap";
 import { Map3D, Map3DErrorBoundary, useWebGL } from "@/components/map/map3dLoader";
 import type { Resident } from "@/data/residents";
 import type { TerrainId } from "@/data/terrains";
@@ -20,6 +20,8 @@ export type MapWorkspaceProps = {
   problemCells?: { x: number; y: number; label: string }[];
   // 3D의 '문제 표시' 단추로만 켜는 칸(규칙에 걸린 시설 등)
   issueCells?: Cell[];
+  // 1단계 참고 층: 주민 조사 점(평면도에만 그린다)
+  surveyLayer?: SurveyLayer;
   terrainEdits?: TerrainEdits;
   defaultView?: "3d" | "flat";
   showLanduse3D?: boolean;
@@ -81,6 +83,7 @@ export default function MapWorkspace(props: MapWorkspaceProps) {
         selectedCell={selectedCell}
         selectedFacilityId={selectedFacilityId}
         problemCells={problemCells}
+        surveyLayer={props.surveyLayer}
         terrainEdits={props.terrainEdits}
         onResidentClick={props.onResidentClick}
         onFacilityPointerDown={props.onFacilityPointerDown}

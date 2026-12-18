@@ -1,0 +1,253 @@
+{
+ "_note": "DESIGN.md 14장 '1-0 사회 1차시: 주민 조사'의 자료. 고정 대사와 표정만 있고 LLM은 쓰지 않는다. 대사는 주민의 1인칭 일상과 불편만 말하고, 해결책, 시설의 위치, 골라야 할 문제 유형을 말하지 않는다. residents.json과 data/residents.ts의 기존 주민 3명은 그대로 두고 여기서 residentId로 가리킨다. 넷째 주민(surveyOnly: true)은 이 조사에만 나오고 2단계 인터뷰와 지도의 집 칸에는 나오지 않는다. 자리 번호(seat)는 모둠원 '1번~4번 자리'이고 이름은 받지 않는다. 자리 n은 주민 n을 맡는다.",
+ "limits": { "marksPerResident": 5, "memoMax": 30 },
+ "expressions": {
+  "calm": { "emoji": "🙂", "label": "차분함" },
+  "smile": { "emoji": "😊", "label": "웃음" },
+  "tired": { "emoji": "😮‍💨", "label": "지침" },
+  "worried": { "emoji": "😟", "label": "걱정" }
+ },
+ "memoChoices": ["걷기 힘들다", "위험하다", "너무 멀다", "오래 기다린다", "물이 넘치거나 젖는다", "시끄럽거나 지저분하다", "모일 곳이 없다"],
+ "terrains": {
+  "gimpo": {
+   "residents": [
+    {
+     "seat": 1,
+     "residentId": "park-sunja",
+     "name": "박순자",
+     "intro": "78세, 혼자 사는 고령 가구",
+     "surveyOnly": false,
+     "portrait": "/assets/residents/park-sunja.png",
+     "lines": [
+      { "expr": "calm", "text": "아이고, 학생들이 왔네. 나는 이 땅에서 50년을 살았단다. 새벽에는 마당 텃밭부터 돌보지." },
+      { "expr": "worried", "text": "버스 정류장까지 걸어가려면 한참이야. 무릎이 아파서 중간에 쉬고 싶은데 앉을 데가 없어." },
+      { "expr": "tired", "text": "지난겨울에 빙판길에서 넘어진 뒤로는 미끄러운 길이 무서워. 그래서 길을 골라서 다니지." },
+      { "expr": "smile", "text": "경로당에서 친구들을 만나는 날이 제일 좋아. 거기까지 가는 길이 편하면 더 좋고." }
+     ]
+    },
+    {
+     "seat": 2,
+     "residentId": "lee-junho",
+     "name": "이준호",
+     "intro": "34세, 1인 가구, 큰 도시로 출퇴근",
+     "surveyOnly": false,
+     "portrait": "/assets/residents/lee-junho.png",
+     "lines": [
+      { "expr": "calm", "text": "안녕하세요. 저는 큰 도시까지 철도로 출퇴근해요. 뭐, 다들 그렇게 살죠." },
+      { "expr": "tired", "text": "아침에 역으로 가는 길과 열차 안이 너무 붐벼서, 회사에 닿기도 전에 지쳐요." },
+      { "expr": "worried", "text": "밤 9시에 돌아와도 문 연 곳은 편의점뿐이에요. 걷거나 쉴 만한 곳도 마땅치 않고요." },
+      { "expr": "calm", "text": "큰비가 오면 하천 옆 길이 물에 잠겨서 역까지 빙 돌아가야 할 때도 있어요." }
+     ]
+    },
+    {
+     "seat": 3,
+     "residentId": "choi-daeun",
+     "name": "최다은",
+     "intro": "41세, 어린 자녀 가정",
+     "surveyOnly": false,
+     "portrait": "/assets/residents/choi-daeun.png",
+     "lines": [
+      { "expr": "smile", "text": "안녕하세요! 일곱 살, 두 살 아이를 키우느라 하루가 눈 깜짝할 새 가요." },
+      { "expr": "worried", "text": "유모차를 밀고 가면 인도가 끊기거나 턱이 높아서 길 위에서 멈출 때가 많아요." },
+      { "expr": "worried", "text": "아이가 학교에 갈 때 큰 도로를 건너야 해서 아침마다 걱정돼요. 지난여름엔 큰비에 하천 물이 불어서 길이 잠겼어요." },
+      { "expr": "tired", "text": "아이가 갑자기 열이 나면 병원이 멀어서 발만 동동 굴러요." }
+     ]
+    },
+    {
+     "seat": 4,
+     "residentId": "no-haneul",
+     "name": "노하늘",
+     "intro": "27세, 휠체어를 타는 재택 번역가",
+     "surveyOnly": true,
+     "portrait": "/assets/residents/no-haneul.png",
+     "lines": [
+      { "expr": "calm", "text": "안녕하세요. 저는 휠체어를 타고 다니고, 집에서 번역 일을 해요." },
+      { "expr": "worried", "text": "인도에 턱이 있거나 길이 좁으면 지나갈 수 없어서 먼 길로 돌아가야 해요." },
+      { "expr": "tired", "text": "버스를 타려면 도움이 필요한데, 정류장까지 가는 길이 울퉁불퉁하면 그것부터 힘들어요." },
+      { "expr": "calm", "text": "비 오는 날 하천 옆 길은 바닥이 미끄럽고 물이 고여서 바퀴가 자꾸 빠져요." }
+     ]
+    }
+   ]
+  },
+  "pyeongchang": {
+   "residents": [
+    {
+     "seat": 1,
+     "residentId": "choi-youngsu",
+     "name": "최영수",
+     "intro": "71세, 고랭지 배추 농사, 부부만 사는 고령 가구",
+     "surveyOnly": false,
+     "portrait": "/assets/residents/choi-youngsu.png",
+     "lines": [
+      { "expr": "calm", "text": "왔는가. 우리 부부는 비탈밭에서 고랭지 배추를 키우지. 새벽부터 밭에 나가는 게 일이야." },
+      { "expr": "worried", "text": "배추를 싣고 내려오는 길이 좁고 꼬불꼬불해. 비가 오면 비탈이 무너질까 마음이 놓이질 않아." },
+      { "expr": "tired", "text": "병원은 읍내에 있어서 버스를 오래 타야 해. 우리 같은 늙은이한테는 그게 제일 고되지." },
+      { "expr": "calm", "text": "겨울에 눈이 많이 오면 길이 막혀서 집에서 꼼짝도 못 하는 날이 있어." }
+     ]
+    },
+    {
+     "seat": 2,
+     "residentId": "han-jiwoo",
+     "name": "한지우",
+     "intro": "17세, 읍내 고등학교까지 버스로 통학",
+     "surveyOnly": false,
+     "portrait": "/assets/residents/han-jiwoo.png",
+     "lines": [
+      { "expr": "calm", "text": "안녕하세요. 저는 읍내 고등학교까지 버스로 통학해요." },
+      { "expr": "tired", "text": "버스가 자주 안 와서 한 대를 놓치면 한참 기다려요. 정류장에는 비를 피할 곳도 마땅치 않아요." },
+      { "expr": "worried", "text": "눈 오는 아침에는 길이 얼어서 버스가 늦어요. 지각할까 봐 마음이 급해져요." },
+      { "expr": "calm", "text": "학교가 끝나고 마을에 돌아와도 또래가 머물 만한 곳이 거의 없어요." }
+     ]
+    },
+    {
+     "seat": 3,
+     "residentId": "jung-mina",
+     "name": "정민아",
+     "intro": "36세, 도시에서 옮겨 온 부부, 재택근무",
+     "surveyOnly": false,
+     "portrait": "/assets/residents/jung-mina.png",
+     "lines": [
+      { "expr": "smile", "text": "안녕하세요. 도시에서 이사 온 지 얼마 안 됐어요. 집에서 일하니까 조용한 이 골짜기가 좋아요." },
+      { "expr": "worried", "text": "눈이 많이 오는 날에는 장보기가 걱정이에요. 읍내 마트까지 한참 가야 하거든요." },
+      { "expr": "worried", "text": "산비탈 아래 길은 비가 온 뒤에 흙이 흘러내려서 지나갈 때마다 겁이 나요." },
+      { "expr": "tired", "text": "이웃집이 멀어서, 아플 때 부탁할 사람이 가까이 없다는 게 마음에 걸려요." }
+     ]
+    },
+    {
+     "seat": 4,
+     "residentId": "yoon-bora",
+     "name": "윤보라",
+     "intro": "47세, 읍내 큰길가에서 식당을 함",
+     "surveyOnly": true,
+     "portrait": "/assets/residents/yoon-bora.png",
+     "lines": [
+      { "expr": "smile", "text": "어서 오세요. 저는 읍내 큰길가에서 식당을 해요. 눈 구경 오는 겨울 손님이 많아요." },
+      { "expr": "worried", "text": "손님이 몰리는 날엔 차가 길가에 줄줄이 서서 마을 사람들이 지나다니기 힘들어져요." },
+      { "expr": "tired", "text": "눈이 오면 새벽에 가게 앞 눈부터 치워야 해요. 혼자 하기엔 벅차요." },
+      { "expr": "calm", "text": "손님이 없는 철에는 가게가 하루 종일 텅 비어요. 철마다 벌이가 달라서 걱정이에요." }
+     ]
+    }
+   ]
+  },
+  "sinan": {
+   "residents": [
+    {
+     "seat": 1,
+     "residentId": "kang-malsun",
+     "name": "강말순",
+     "intro": "66세, 갯벌에서 낙지를 잡고 김을 기름",
+     "surveyOnly": false,
+     "portrait": "/assets/residents/kang-malsun.png",
+     "lines": [
+      { "expr": "calm", "text": "왔구나. 나는 갯벌에서 낙지도 잡고 김도 기르며 살아." },
+      { "expr": "tired", "text": "갯벌까지 걸어서 한참 가야 해. 물때를 놓치면 돌아오는 길이 위험하단다." },
+      { "expr": "worried", "text": "바다에서 쓰레기가 밀려와서 갯벌과 김 말리는 곳 둘레가 지저분해져." },
+      { "expr": "calm", "text": "큰 병원은 뭍에 있어서 아프면 배 시간부터 맞춰야 해." }
+     ]
+    },
+    {
+     "seat": 2,
+     "residentId": "oh-sejin",
+     "name": "오세진",
+     "intro": "29세, 고향에 돌아와 민박을 엶, 1인 가구",
+     "surveyOnly": false,
+     "portrait": "/assets/residents/oh-sejin.png",
+     "lines": [
+      { "expr": "smile", "text": "안녕하세요. 고향에 돌아와서 민박을 열었어요." },
+      { "expr": "worried", "text": "손님이 배에서 내려 민박까지 오는 길이 어둡고 안내판도 없어서 헤매는 분이 많아요." },
+      { "expr": "tired", "text": "여름 성수기에는 쓰레기가 쌓이는데 치울 사람이 없어서 혼자 밤늦게까지 치워요." },
+      { "expr": "calm", "text": "겨울에는 손님이 뚝 끊겨요. 섬에서는 또래 친구를 만나기도 쉽지 않고요." }
+     ]
+    },
+    {
+     "seat": 3,
+     "residentId": "moon-hyerin",
+     "name": "문혜린",
+     "intro": "38세, 섬에 살며 초등학생 아이를 키움",
+     "surveyOnly": false,
+     "portrait": "/assets/residents/moon-hyerin.png",
+     "lines": [
+      { "expr": "calm", "text": "안녕하세요. 섬에서 초등학생 아이를 키우고 있어요." },
+      { "expr": "worried", "text": "아이가 학교에 가는 길에 갯벌 옆 둑길이 있어요. 물이 들어오는 때에는 무서워요." },
+      { "expr": "tired", "text": "병원이나 학원은 배를 타고 뭍에 나가야 해서, 아이가 아프면 마음이 급해져요." },
+      { "expr": "worried", "text": "아이가 마음 놓고 놀 만한 안전한 곳이 마땅치 않아요. 바닷가에서 노는 건 늘 걱정돼요." }
+     ]
+    },
+    {
+     "seat": 4,
+     "residentId": "go-deoksu",
+     "name": "고덕수",
+     "intro": "58세, 작은 배로 낚시 손님을 태움",
+     "surveyOnly": true,
+     "portrait": "/assets/residents/go-deoksu.png",
+     "lines": [
+      { "expr": "calm", "text": "어서 와요. 나는 작은 배로 낚시 손님을 태워 먹고살아요." },
+      { "expr": "worried", "text": "배를 대는 곳이 좁고 낡아서, 파도가 센 날은 배끼리 부딪힐까 조마조마해요." },
+      { "expr": "tired", "text": "태풍철에는 배를 묶어 둘 안전한 곳이 모자라서 밤새 배를 지켜요." },
+      { "expr": "calm", "text": "물때가 안 맞으면 손님도 나도 하루를 공쳐요. 바다는 마음대로 안 되더라고요." }
+     ]
+    }
+   ]
+  },
+  "gangneung": {
+   "residents": [
+    {
+     "seat": 1,
+     "residentId": "yoon-taesik",
+     "name": "윤태식",
+     "intro": "63세, 감자와 벼농사",
+     "surveyOnly": false,
+     "portrait": "/assets/residents/yoon-taesik.png",
+     "lines": [
+      { "expr": "calm", "text": "왔나. 나는 감자랑 벼농사를 짓는 사람이네." },
+      { "expr": "worried", "text": "비가 안 오는 해에는 논에 댈 물이 모자라서 밭이 말라 가. 마음이 타들어 가지." },
+      { "expr": "tired", "text": "여름이면 관광 차가 농사 길까지 들어와서 트랙터가 지나가기 힘들어." },
+      { "expr": "calm", "text": "자식들은 다 도시로 가서, 농사일을 거들 사람이 없어 혼자 고되네." }
+     ]
+    },
+    {
+     "seat": 2,
+     "residentId": "seo-yuna",
+     "name": "서유나",
+     "intro": "31세, 바닷가에서 카페를 함, 1인 가구",
+     "surveyOnly": false,
+     "portrait": "/assets/residents/seo-yuna.png",
+     "lines": [
+      { "expr": "smile", "text": "안녕하세요! 저는 바닷가에서 카페를 해요." },
+      { "expr": "worried", "text": "여름 주말에는 손님이 몰려서 주차할 곳이 없고 가게 앞 길이 꽉 막혀요." },
+      { "expr": "tired", "text": "가뭄이 든 해에는 물을 아껴 쓰라는 안내가 나와서, 컵 하나 씻는 것도 눈치가 보여요." },
+      { "expr": "calm", "text": "혼자 살다 보니 밤늦게 가게를 닫고 돌아가는 길이 어두워서 무서울 때가 있어요." }
+     ]
+    },
+    {
+     "seat": 3,
+     "residentId": "lim-dohyun",
+     "name": "임도현",
+     "intro": "42세, 아이 둘을 키우는 맞벌이 가정",
+     "surveyOnly": false,
+     "portrait": "/assets/residents/lim-dohyun.png",
+     "lines": [
+      { "expr": "calm", "text": "안녕하세요. 아이 둘을 키우는 맞벌이예요. 아침마다 정신이 없어요." },
+      { "expr": "worried", "text": "아이들이 학교에 갈 때 큰 도로를 건너야 하는데, 여름엔 관광 차가 많아서 걱정이에요." },
+      { "expr": "tired", "text": "퇴근이 늦어서 아이들끼리 집에 있는 시간이 길어요. 방과 후에 머물 곳이 마땅치 않아요." },
+      { "expr": "calm", "text": "주말에 석호 쪽으로 놀러 가고 싶어도 길이 좁고 차가 많아서 망설여져요." }
+     ]
+    },
+    {
+     "seat": 4,
+     "residentId": "bae-sujin",
+     "name": "배수진",
+     "intro": "55세, 석호에 오는 새를 살피고 안내함",
+     "surveyOnly": true,
+     "portrait": "/assets/residents/bae-sujin.png",
+     "lines": [
+      { "expr": "calm", "text": "안녕하세요. 저는 석호에 오는 새를 살피고 사람들에게 안내하는 일을 해요." },
+      { "expr": "worried", "text": "석호 가장자리로 쓰레기와 탁한 물이 흘러들어서, 새들이 줄어드는 게 눈에 보여요." },
+      { "expr": "tired", "text": "사람이 가까이 몰리는 철에는 새들이 놀라서 날아가 버려요. 지켜보는 저도 속상해요." },
+      { "expr": "smile", "text": "그래도 안개 낀 아침의 석호는 정말 아름다워요. 이곳을 좋아하는 사람이 많아요." }
+     ]
+    }
+   ]
+  }
+ }
+}

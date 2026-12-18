@@ -4,6 +4,7 @@ import type { TerrainId } from "@/data/terrains";
 import { getResidents } from "@/data/residents";
 import { getTerrainGrid } from "@/lib/map";
 import { applyTerrainEdits, canPlace, type PlacedFacility, type TerrainEdits } from "@/lib/rules";
+import { parseCentralProblem } from "@/lib/survey";
 import { validateTerrainEdits } from "@/lib/terrainEdit";
 
 export type Stage = 1 | 2 | 3;
@@ -17,6 +18,7 @@ export const STATE_KEY_STAGE: Record<string, Stage> = {
   recorder: 1,
   socialSubmittedAt: 1,
   landuse: 1,
+  centralProblem: 1,
   requests: 2,
   exampleNotebook: 2,
   interview: 2,
@@ -58,6 +60,19 @@ export function splitStatePatch(
 export function checkStatePatchValues(terrainId: TerrainId, patch: Record<string, unknown>): { ok: true } | { ok: false; message: string } {
   if (Object.hasOwn(patch, "terrainEdits")) {
     return validateTerrainEdits(getTerrainGrid(terrainId), getResidents(terrainId), patch.terrainEdits);
+  }
+  return { ok: true };
+}
+
+// 주민 조사(14장 1-0) 중에는 1단계의 문제 찍기 키가 잠기고, 중심 문제는 종합 지도(5) 이후에만 받는다.
+export function checkSurveyStatePatch(surveyStep: number, patch: Record<string, unknown>): { ok: true } | { ok: false; message: string } {
+  if (surveyStep >= 1 && surveyStep <= 4) {
+    const locked = Object.keys(patch).filter((k) => k !== "centralProblem" && STATE_KEY_STAGE[k] === 1);
+    if (locked.length > 0) return { ok: false, message: "주민 조사 중에는 문제 찍기를 할 수 없어요." };
+  }
+  if (Object.hasOwn(patch, "centralProblem")) {
+    if (surveyStep < 5) return { ok: false, message: "종합 지도를 본 뒤에 중심 문제를 정할 수 있어요." };
+    if (!parseCentralProblem(patch.centralProblem)) return { ok: false, message: "중심 문제 내용이 올바르지 않아요." };
   }
   return { ok: true };
 }

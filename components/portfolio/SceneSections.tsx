@@ -1,4 +1,7 @@
 import { LANDUSE_KINDS, LANDUSE_ORDER } from "@/lib/map";
+import { SurveyReadOnly, type CentralProblemValue } from "@/components/stage1/SurveyOverview";
+import type { TerrainId } from "@/data/terrains";
+import type { SurveyMark } from "@/lib/survey";
 import { hasEvaluationText, normalizeEvaluation } from "@/lib/evaluation";
 import type { VerdictSummary, RequestRow } from "@/lib/portfolio";
 import { decisionRows, facilityCounts } from "@/lib/portfolio";
@@ -20,6 +23,24 @@ export function Block({ title, children }: { title: string; children: React.Reac
 
 export function Empty({ children = "기록이 없어요." }: { children?: string }) {
   return <p className="text-sm text-neutral-600">{children}</p>;
+}
+
+export function SurveySection({
+  terrainId,
+  marks,
+  centralProblem,
+}: {
+  terrainId: TerrainId;
+  marks: SurveyMark[] | undefined;
+  centralProblem: CentralProblemValue | null | undefined;
+}) {
+  // 주민 조사를 하지 않은 모둠은 이 칸이 없다.
+  if ((!marks || marks.length === 0) && !centralProblem) return null;
+  return (
+    <Block title="주민 조사 종합 지도와 중심 문제">
+      <SurveyReadOnly terrainId={terrainId} marks={marks ?? []} centralProblem={centralProblem} />
+    </Block>
+  );
 }
 
 export function ProblemsSection({ problems, problemList }: { problems: Problem[] | undefined; problemList: string | undefined }) {

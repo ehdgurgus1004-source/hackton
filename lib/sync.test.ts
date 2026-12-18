@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { signSession, verifySession } from "@/lib/session";
-import { canWriteStage, checkPlacement, checkStatePatchValues, splitStatePatch } from "@/lib/sync";
+import { canWriteStage, checkPlacement, checkStatePatchValues, checkSurveyStatePatch, splitStatePatch } from "@/lib/sync";
 import { getTerrainGrid } from "@/lib/map";
 import { getResidents } from "@/data/residents";
 
@@ -42,6 +42,26 @@ describe("단계 검사", () => {
 
   it("아무 단계도 안 열렸으면 전부 거부한다", () => {
     expect(Object.keys(splitStatePatch({ landuse: {} }, 0).allowed)).toEqual([]);
+  });
+});
+
+describe("주민 조사 중 state 검사", () => {
+  const central = { type: "교통", reason: "r", cells: ["1,1"] };
+  it("조사 중(1~4)에는 문제 찍기 키를 거부한다", () => {
+    for (const step of [1, 4]) {
+      expect(checkSurveyStatePatch(step, { problems: [] }).ok).toBe(false);
+      expect(checkSurveyStatePatch(step, { landuse: {} }).ok).toBe(false);
+    }
+    expect(checkSurveyStatePatch(0, { problems: [] }).ok).toBe(true);
+    expect(checkSurveyStatePatch(6, { problems: [] }).ok).toBe(true);
+    expect(checkSurveyStatePatch(3, { requests: [] }).ok).toBe(true);
+  });
+  it("centralProblem은 5 이상에서 올바른 값만 받는다", () => {
+    expect(checkSurveyStatePatch(0, { centralProblem: central }).ok).toBe(false);
+    expect(checkSurveyStatePatch(4, { centralProblem: central }).ok).toBe(false);
+    expect(checkSurveyStatePatch(5, { centralProblem: central }).ok).toBe(true);
+    expect(checkSurveyStatePatch(6, { centralProblem: { ...central, type: "정답" } }).ok).toBe(false);
+    expect(splitStatePatch({ centralProblem: central }, 1).allowed).toEqual({ centralProblem: central });
   });
 });
 

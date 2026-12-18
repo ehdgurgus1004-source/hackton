@@ -5,6 +5,7 @@ import type { TerrainId } from "@/data/terrains";
 import { requestStatus, type NotebookRequest, type PlacedFacility, type RequestStatus } from "@/lib/rules";
 import type { Problem } from "@/lib/social";
 import type { Decision, GroupState, InterviewMessage } from "@/lib/store";
+import { parseCentralProblem, type CentralProblem, type SurveyMark } from "@/lib/survey";
 import { terrainEditRows, type TerrainEditRow } from "@/lib/terrainEdit";
 
 export type PortfolioState = Partial<GroupState>;
@@ -95,6 +96,16 @@ export function decisionRows(decisions: Decision[] | undefined): { action: strin
     where: d.x >= 0 ? `(${d.x}, ${d.y})` : "",
     reason: d.reason,
   }));
+}
+
+export type PortfolioSurvey = { surveyMarks: SurveyMark[]; centralProblem: CentralProblem | null };
+
+// 장면 1에 넣을 조사 자료. 조사를 안 한 모둠(점도 중심 문제도 없음)은 null이라 그 칸이 없다.
+export function surveyPortfolio(marks: SurveyMark[] | undefined, centralProblem: unknown): PortfolioSurvey | null {
+  const central = parseCentralProblem(centralProblem);
+  const list = marks ?? [];
+  if (list.length === 0 && !central) return null;
+  return { surveyMarks: list, centralProblem: central };
 }
 
 export function sceneTerrainEdits(state: PortfolioState | undefined): TerrainEditRow[] {

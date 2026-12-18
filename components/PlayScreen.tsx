@@ -7,6 +7,8 @@ import StageGoal from "@/components/StageGoal";
 import InterviewStage, { type InterviewResidentView } from "@/components/stage2/InterviewStage";
 import Map3DButton from "@/components/map/Map3DButton";
 import SocialStage from "@/components/stage1/SocialStage";
+import SurveyOverview from "@/components/stage1/SurveyOverview";
+import SurveyStage, { useSurveyData, type SurveyApi } from "@/components/stage1/SurveyStage";
 import TerrainPreview from "@/components/map/TerrainPreview";
 import TechStage from "@/components/stage3/TechStage";
 import { TERRAINS } from "@/data/terrains";
@@ -19,6 +21,7 @@ import {
   readSyncNotice,
   startGroupSync,
   subscribeStudentLogin,
+  type StudentLogin,
 } from "@/lib/store";
 
 // 서버에서는 아직 모르므로 undefined, 브라우저에서 로그인이 없으면 null.
@@ -29,6 +32,24 @@ const STAGE_NAMES: Record<number, string> = {
   2: "2단계 가정 · 인터뷰",
   3: "3단계 기술 · 도시 짓기",
 };
+
+function Stage1({ login, survey }: { login: StudentLogin; survey: SurveyApi }) {
+  if (survey.step === null) return <p className="p-8 text-center text-neutral-600">불러오는 중…</p>;
+  if (survey.step >= 1 && survey.step <= 4) {
+    return <SurveyStage login={login} step={survey.step} marks={survey.marks} postMark={survey.postMark} />;
+  }
+  if (survey.step === 5) {
+    return (
+      <SurveyOverview
+        terrainId={login.terrainId}
+        marks={survey.marks}
+        centralProblem={survey.centralProblem}
+        onSave={survey.saveCentralProblem}
+      />
+    );
+  }
+  return <SocialStage login={login} survey={survey.step === 6 ? survey : undefined} />;
+}
 
 export default function PlayScreen({ interviewResidents }: { interviewResidents: InterviewResidentView[] }) {
   const router = useRouter();
@@ -44,6 +65,7 @@ export default function PlayScreen({ interviewResidents }: { interviewResidents:
 
   useEffect(() => (login ? startGroupSync(login) : undefined), [login]);
 
+  const survey = useSurveyData(Boolean(login) && openStage === 1);
   useEffect(() => {
     if (notice?.authLost) {
       clearStudentLogin();
@@ -113,7 +135,7 @@ export default function PlayScreen({ interviewResidents }: { interviewResidents:
           선생님이 열어 주시면 시작해요. 잠깐만 기다려 주세요.
         </p>
       ) : openStage === 1 ? (
-        <SocialStage login={login} />
+        <Stage1 login={login} survey={survey} />
       ) : openStage === 2 ? (
         <InterviewStage login={login} interviewResidents={interviewResidents} />
       ) : (

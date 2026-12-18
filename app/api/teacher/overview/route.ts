@@ -1,7 +1,7 @@
 // GET /api/teacher/overview?classId=: 최근 학급 목록과, 고른 학급(없으면 가장 최근) 모둠 4칸의 관찰판 자료.
 import { db } from "@/lib/db";
 import { jsonError, requireTeacher } from "@/lib/serverAuth";
-import { groupView, readPlacements, readUnreadCounts, type TeacherGroupRow } from "@/lib/teacherServer";
+import { groupView, readPlacements, readSurveyMarks, readUnreadCounts, type TeacherGroupRow } from "@/lib/teacherServer";
 
 export async function GET(request: Request) {
   const denied = await requireTeacher();
@@ -21,7 +21,7 @@ export async function GET(request: Request) {
 
   const { data: groups, error: groupError } = await db()
     .from("groups")
-    .select("id, class_id, number, terrain_id, open_stage, read_only, state, updated_at")
+    .select("id, class_id, number, terrain_id, open_stage, survey_step, read_only, state, updated_at")
     .eq("class_id", current.id)
     .order("number");
   if (groupError) return jsonError(500, "모둠을 읽지 못했어요.");
@@ -29,6 +29,8 @@ export async function GET(request: Request) {
   const ids = rows.map((g) => g.id);
   const placements = await readPlacements(ids);
   if (!placements) return jsonError(500, "배치를 읽지 못했어요.");
+  const surveyMarks = await readSurveyMarks(ids);
+  if (!surveyMarks) return jsonError(500, "조사 점을 읽지 못했어요.");
   const unread = await readUnreadCounts(ids);
 
   return Response.json({
@@ -36,7 +38,7 @@ export async function GET(request: Request) {
     current: {
       id: current.id,
       code: current.code,
-      groups: rows.map((g) => groupView(g, placements, unread.get(g.id) ?? 0)),
+      groups: rows.map((g) => groupView(g, placements, unread.get(g.id) ?? 0, surveyMarks)),
     },
   });
 }

@@ -1,6 +1,7 @@
 // 교사 화면(DESIGN.md 12장)의 순수 함수. 모둠 state를 읽어 관찰판 숫자, 알림, 대화 줄로 바꾼다.
 // 채점은 하지 않는다. 화면과 서버 라우트가 함께 쓴다.
 import { RESIDENT_BY_ID } from "@/data/residents";
+import { getSurveyResidents } from "@/data/survey";
 import { exampleRequests } from "@/lib/examples";
 import { MAP_HEIGHT, MAP_WIDTH } from "@/lib/map";
 import { RECORDER_NAME, type RecorderStep, type RecorderTurn } from "@/lib/social";
@@ -41,6 +42,23 @@ export function groupStats(state: State, terrainId: TerrainId, residents: Reside
       3: typeof state.submittedAt === "string",
     },
   };
+}
+
+export type SurveyBoard = {
+  step: number;
+  // 주민 번호 1~4 순서로 찍힌 점 수
+  counts: [number, number, number, number];
+  // 지금 만나는 주민 이름. 1~4일 때만 있다.
+  currentName: string | null;
+  total: number;
+};
+
+// 관찰판용: 주민 조사의 지금 자리, 주민별 점 수, 지금 주민 이름.
+export function surveyBoard(step: number, terrainId: TerrainId, marks: { residentNo: number }[]): SurveyBoard {
+  const counts: SurveyBoard["counts"] = [0, 0, 0, 0];
+  for (const m of marks) if (m.residentNo >= 1 && m.residentNo <= 4) counts[m.residentNo - 1]++;
+  const current = step >= 1 && step <= 4 ? getSurveyResidents(terrainId).find((r) => r.seat === step) : undefined;
+  return { step, counts, currentName: current?.name ?? null, total: counts[0] + counts[1] + counts[2] + counts[3] };
 }
 
 export type TeacherAlert = { kind: "hits" | "report"; text: string };

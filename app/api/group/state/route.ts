@@ -2,7 +2,8 @@
 import { db } from "@/lib/db";
 import type { TerrainId } from "@/data/terrains";
 import { jsonError, requireStudent } from "@/lib/serverAuth";
-import { checkStatePatchValues, splitStatePatch } from "@/lib/sync";
+import { checkStatePatchValues, checkSurveyStatePatch, splitStatePatch } from "@/lib/sync";
+import { surveyStepOf } from "@/lib/survey";
 
 const MAX_BYTES = 200_000;
 
@@ -27,6 +28,8 @@ export async function PUT(request: Request) {
     return jsonError(403, "선생님이 아직 열지 않은 단계예요.", { rejected, openStage: group.open_stage });
   }
   if (Object.keys(allowed).length === 0) return Response.json({ ok: true });
+  const surveyCheck = checkSurveyStatePatch(surveyStepOf(group), allowed);
+  if (!surveyCheck.ok) return jsonError(403, surveyCheck.message, { surveyStep: surveyStepOf(group) });
   const valid = checkStatePatchValues(group.terrain_id as TerrainId, allowed);
   if (!valid.ok) return jsonError(422, valid.message);
 

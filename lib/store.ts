@@ -7,6 +7,7 @@ import { EMPTY_EVALUATION, type Evaluation } from "@/lib/evaluation";
 import type { Landuse, NotebookRequest, PlacedFacility, RuleId, TerrainEdits } from "@/lib/rules";
 import type { Problem, RecorderStep, RecorderTurn } from "@/lib/social";
 import type { PendingQuestion } from "@/lib/stage3";
+import type { CentralProblem, SurveyMark, SurveyMarkOp } from "@/lib/survey";
 
 export type StudentLogin = {
   classCode: string;
@@ -129,6 +130,8 @@ export type GroupState = {
   exampleNotebook: boolean;
   interview: InterviewMessage[];
   interviewSubmittedAt: string | null;
+  // 주민 조사(14장 1-0)를 한 모둠만 쓴다.
+  centralProblem?: CentralProblem;
 };
 
 export type Snapshot = { stage: number; savedAt: string; state: GroupState };
@@ -186,6 +189,8 @@ type Entry = {
   login: StudentLogin;
   state: GroupState;
   openStage: number | null;
+  surveyStep: number;
+  surveyMarks: SurveyMark[];
   comments: TeacherComment[];
   dirty: Set<string>;
   version: number;
@@ -204,6 +209,8 @@ function entryOf(login: StudentLogin): Entry {
       login,
       state: initialGroupState(login.terrainId),
       openStage: null,
+      surveyStep: 0,
+      surveyMarks: [],
       comments: [],
       dirty: new Set(),
       version: 0,
@@ -223,6 +230,27 @@ export function readGroupState(login: StudentLogin): GroupState {
 // 서버가 알려 준 지금 열린 단계. 0은 아직 아무 단계도 안 열림, null은 아직 못 읽음.
 export function readOpenStage(login: StudentLogin): number | null {
   return entryOf(login).openStage;
+}
+
+// 주민 조사(14장 1-0)의 지금 자리와 점. 서버 값을 3초마다 읽는다. 학생이 surveyStep을 바꾸는 길은 없다.
+export function readSurveyStep(login: StudentLogin): number {
+  return entryOf(login).surveyStep;
+}
+
+const NO_MARKS: SurveyMark[] = [];
+
+export function readSurveyMarks(login: StudentLogin): SurveyMark[] {
+  return entryOf(login).surveyMarks ?? NO_MARKS;
+}
+
+// 점 하나를 더하거나 고치거나 지운다. 서버가 받으면 바로 다시 읽어 화면을 맞춘다.
+export function sendSurveyMark(login: StudentLogin, op: SurveyMarkOp, mark: SurveyMark): void {
+  const e = entryOf(login);
+  enqueue(e, async () => {
+    const r = await api("/api/group/survey-marks", "POST", { op, ...mark });
+    if (!r.ok) handleFailure(e, r);
+    else setTimeout(() => void pollOnce(e), 0);
+  });
 }
 
 // 교사 코멘트(말풍선). x, y가 null이면 모둠 전체에 남긴 것.
@@ -340,6 +368,8 @@ type GroupResponse = {
   state: Partial<GroupState>;
   facilities: PlacedFacility[];
   comments?: TeacherComment[];
+  surveyStep?: number;
+  surveyMarks?: SurveyMark[];
 };
 
 async function pollOnce(e: Entry): Promise<void> {
@@ -354,6 +384,14 @@ async function pollOnce(e: Entry): Promise<void> {
   const comments = (Array.isArray(data.comments) ? data.comments : []).filter((c) => !readCommentIds.has(c.id));
   if (JSON.stringify(comments) !== JSON.stringify(e.comments)) {
     e.comments = comments;
+    notify();
+  }
+  // 조사 자리와 점은 학생이 고치는 값이 아니라서 늘 서버 값을 쓴다.
+  const surveyStep = typeof data.surveyStep === "number" ? data.surveyStep : 0;
+  const surveyMarks = Array.isArray(data.surveyMarks) ? data.surveyMarks : [];
+  if (surveyStep !== e.surveyStep || JSON.stringify(surveyMarks) !== JSON.stringify(e.surveyMarks)) {
+    e.surveyStep = surveyStep;
+    e.surveyMarks = surveyMarks;
     notify();
   }
   // 읽는 사이에 내가 고쳤거나 보내는 중이면 이번 결과는 버린다. 다음 폴링에서 맞춘다.

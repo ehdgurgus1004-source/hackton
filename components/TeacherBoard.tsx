@@ -7,6 +7,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import FlatMap from "@/components/map/FlatMap";
 import DemoReset from "@/components/teacher/DemoReset";
+import SurveyControls, { surveyStatusText, type SurveyAction } from "@/components/teacher/SurveyControls";
 import { TERRAINS } from "@/data/terrains";
 import { hasEvaluationText } from "@/lib/evaluation";
 import type { TeacherGroupView } from "@/lib/teacherServer";
@@ -110,6 +111,10 @@ export default function TeacherBoard() {
     }
   }
 
+  async function surveyAction(scope: "class" | "group", action: SurveyAction, groupId?: string) {
+    if (await post("/api/teacher/survey", { scope, groupId, action })) await load();
+  }
+
   async function logout() {
     await fetch("/api/login", { method: "DELETE" });
     router.replace("/");
@@ -117,6 +122,8 @@ export default function TeacherBoard() {
 
   const current = overview?.current ?? null;
   const alerts = current?.groups.flatMap((g) => g.alerts.map((a, i) => ({ ...a, group: g, key: `${g.id}-${i}` }))) ?? [];
+  const openGroups = current?.groups.filter((g) => g.openStage === 1) ?? [];
+  const openSteps = new Set(openGroups.map((g) => g.survey.step));
 
   return (
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-5 p-4">
@@ -189,6 +196,19 @@ export default function TeacherBoard() {
             ))}
           </section>
 
+          {openGroups.length > 0 && (
+            <section className="flex flex-col gap-1 border-2 border-neutral-800 p-3" aria-label="반 전체 주민 조사">
+              <p className="text-sm text-neutral-700">1단계가 열린 모든 모둠에 한 번에 누릅니다.</p>
+              <SurveyControls
+                step={openSteps.size === 1 ? [...openSteps][0] : 0}
+                mixed={openSteps.size > 1}
+                busy={busy}
+                onAction={(a) => void surveyAction("class", a)}
+              />
+              {openSteps.size > 1 && <p className="text-sm text-neutral-700">모둠마다 조사 단계가 달라요. 모둠 칸의 단추로 하나씩 넘길 수도 있어요.</p>}
+            </section>
+          )}
+
           <section aria-label="알림" className="border-2 border-red-700 p-3">
             <h2 className="font-bold text-red-800">알림 {alerts.length > 0 ? `${alerts.length}개` : ""}</h2>
             {alerts.length === 0 ? (
@@ -237,6 +257,12 @@ export default function TeacherBoard() {
                   </dd>
                   <dt className="font-semibold">마지막 활동</dt>
                   <dd>{timeLabel(g.lastActivity)}</dd>
+                  {g.openStage === 1 && surveyStatusText(g.survey) && (
+                    <>
+                      <dt className="font-semibold">주민 조사</dt>
+                      <dd>{surveyStatusText(g.survey)}</dd>
+                    </>
+                  )}
                   {g.unreadComments > 0 && (
                     <>
                       <dt className="font-semibold">안 읽은 코멘트</dt>
@@ -261,6 +287,15 @@ export default function TeacherBoard() {
                     </button>
                   ))}
                 </div>
+
+                {g.openStage === 1 && (
+                  <SurveyControls
+                    step={g.survey.step}
+                    currentLabel={g.survey.currentName}
+                    busy={busy}
+                    onAction={(a) => void surveyAction("group", a, g.id)}
+                  />
+                )}
 
                 {(g.recorderUsed.evidence || g.recorderUsed.map) && (
                   <div className="flex flex-wrap items-center gap-2 text-sm">

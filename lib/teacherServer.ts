@@ -4,7 +4,8 @@ import type { TerrainId } from "@/data/terrains";
 import { db } from "@/lib/db";
 import type { Landuse, PlacedFacility, TerrainEdits } from "@/lib/rules";
 import { isFacilityId } from "@/lib/sync";
-import { groupAlerts, groupStats, type GroupStats, type TeacherAlert } from "@/lib/teacher";
+import { groupAlerts, groupStats, surveyBoard, type GroupStats, type SurveyBoard, type TeacherAlert } from "@/lib/teacher";
+import { markView, surveyStepOf, type SurveyMark, type SurveyMarkRow } from "@/lib/survey";
 import { terrainEditRows, type TerrainEditRow } from "@/lib/terrainEdit";
 import { normalizeEvaluation, type Evaluation } from "@/lib/evaluation";
 
@@ -14,6 +15,7 @@ export type TeacherGroupRow = {
   number: number;
   terrain_id: string;
   open_stage: number;
+  survey_step?: number;
   read_only: boolean;
   state: Record<string, unknown> | null;
   updated_at: string;
@@ -25,6 +27,8 @@ export type TeacherGroupView = {
   number: number;
   terrainId: TerrainId;
   openStage: number;
+  surveyStep: number;
+  survey: SurveyBoard;
   readOnly: boolean;
   lastActivity: string;
   facilities: PlacedFacility[];
@@ -44,7 +48,7 @@ export async function readTeacherGroup(id: string): Promise<{ group: TeacherGrou
   if (!UUID.test(id)) return Response.json({ error: "모둠을 찾지 못했어요." }, { status: 404 });
   const { data, error } = await db()
     .from("groups")
-    .select("id, class_id, number, terrain_id, open_stage, read_only, state, updated_at, classes(is_example)")
+    .select("id, class_id, number, terrain_id, open_stage, survey_step, read_only, state, updated_at, classes(is_example)")
     .eq("id", id)
     .maybeSingle();
   if (error) return Response.json({ error: "모둠을 읽지 못했어요." }, { status: 500 });
@@ -65,6 +69,19 @@ export async function readPlacements(groupIds: string[]): Promise<PlacementRow[]
   return error ? null : ((data ?? []) as PlacementRow[]);
 }
 
+export type TeacherSurveyMark = SurveyMark & { groupId: string };
+
+export async function readSurveyMarks(groupIds: string[]): Promise<TeacherSurveyMark[] | null> {
+  if (groupIds.length === 0) return [];
+  const { data, error } = await db()
+    .from("survey_marks")
+    .select("id, group_id, resident_no, seat, x, y, memo")
+    .in("group_id", groupIds)
+    .order("created_at");
+  if (error) return null;
+  return ((data ?? []) as (SurveyMarkRow & { group_id: string })[]).map((r) => ({ ...markView(r), groupId: r.group_id }));
+}
+
 export async function readUnreadCounts(groupIds: string[]): Promise<Map<string, number>> {
   const counts = new Map<string, number>();
   if (groupIds.length === 0) return counts;
@@ -73,9 +90,10 @@ export async function readUnreadCounts(groupIds: string[]): Promise<Map<string, 
   return counts;
 }
 
-export function groupView(g: TeacherGroupRow, placements: PlacementRow[], unread: number): TeacherGroupView {
+export function groupView(g: TeacherGroupRow, placements: PlacementRow[], unread: number, surveyMarks: TeacherSurveyMark[] = []): TeacherGroupView {
   const terrainId = g.terrain_id as TerrainId;
   const state = g.state ?? {};
+  const surveyStep = surveyStepOf(g);
   const mine = placements.filter((p) => p.group_id === g.id);
   const facilities = mine
     .filter((p) => isFacilityId(p.facility_id))
@@ -88,6 +106,8 @@ export function groupView(g: TeacherGroupRow, placements: PlacementRow[], unread
     number: g.number,
     terrainId,
     openStage: g.open_stage,
+    surveyStep,
+    survey: surveyBoard(surveyStep, terrainId, surveyMarks.filter((m) => m.groupId === g.id)),
     readOnly: g.read_only,
     lastActivity,
     facilities,

@@ -8,7 +8,7 @@ import { seedGroup, type DemoLevel } from "@/lib/seedState";
 export const EXAMPLE_CLASS_CODE = "EXAMPL";
 export const DEMO_TERRAIN: TerrainId = "gimpo";
 
-const GROUP_TABLES = ["placements", "snapshots", "messages", "requests", "decisions", "comments", "proposals"] as const;
+const GROUP_TABLES = ["placements", "snapshots", "messages", "requests", "decisions", "comments", "proposals", "survey_marks"] as const;
 
 function fail(step: string, error: { message: string }): never {
   throw new Error(`${step}: ${error.message}`);
@@ -66,7 +66,7 @@ export async function applyGroupSeed(
   }
   const { error } = await client
     .from("groups")
-    .update({ state: seed.state, open_stage: seed.openStage, read_only: readOnly, updated_at: new Date().toISOString() })
+    .update({ state: seed.state, open_stage: seed.openStage, survey_step: 0, read_only: readOnly, updated_at: new Date().toISOString() })
     .eq("id", groupId);
   if (error) fail("모둠 상태 바꾸기", error);
 }
