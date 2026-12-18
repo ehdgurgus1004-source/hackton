@@ -7,6 +7,11 @@ export function jsonError(status: number, error: string, extra?: Record<string, 
   return Response.json({ error, ...extra }, { status });
 }
 
+export function supabaseUrlLooksValid(): boolean {
+  const url = process.env.SUPABASE_URL ?? "";
+  return url.startsWith("https://") && url.endsWith(".supabase.co");
+}
+
 export function sessionSecret(): string {
   return process.env.SESSION_SECRET ?? "";
 }
@@ -50,7 +55,16 @@ export async function requireStudent(): Promise<StudentContext | Response> {
   const session = await readSession();
   if (!session || session.role !== "student") return jsonError(401, "다시 들어가 주세요.");
   const { data, error } = await db().from("groups").select("*").eq("id", session.groupId).maybeSingle();
-  if (error) return jsonError(500, "저장소를 읽지 못했어요.");
+  if (error) {
+    console.error("[auth] group read failed", {
+      message: error.message,
+      code: error.code,
+      details: error.details,
+      hint: error.hint,
+      supabaseUrlLooksValid: supabaseUrlLooksValid(),
+    });
+    return jsonError(500, "저장소를 읽지 못했어요.");
+  }
   if (!data) return jsonError(401, "다시 들어가 주세요.");
   return { session, group: data as GroupRow };
 }
