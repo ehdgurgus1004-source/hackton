@@ -1,9 +1,13 @@
 import { describe, expect, it } from "vitest";
 import seedsJson from "@/data/prepared/seeds.json";
+import { RESIDENTIAL } from "@/data/facilities";
 import { getResidents } from "@/data/residents";
 import { getTerrainGrid, mapSize } from "@/lib/map";
 import { stripInterviewText, verdictSummary } from "@/lib/portfolio";
-import { canPlace, checkAll, requestStatus } from "@/lib/rules";
+import { fillDemoPortfolio } from "@/lib/portfolioDemo";
+import { canPlace, checkAll, requestStatus, type Landuse, type NotebookRequest } from "@/lib/rules";
+import { DEMO_GROUP_NUMBER } from "@/lib/survey";
+import { walkerCountFor } from "@/lib/walkers";
 import { isEvaluationComplete } from "@/lib/evaluation";
 import { applyDemoStageScene, applyDemoSurveyScene, applyGroupSeed } from "@/lib/seedDb";
 import { LEVEL_OPEN_STAGE, seedFacilities, seedGroup, seedScenes, seedStageScene, seedSurveyMarks, seedSurveyScene } from "@/lib/seedState";
@@ -61,6 +65,29 @@ describe("예시 자료 장면", () => {
       expect(issues).toEqual([]);
       expect(Object.keys(s.selfCheck ?? {})).toHaveLength(s.requests?.length ?? 0);
     }
+  });
+
+  it("평창 완성된 도시(기술 3·4장면)는 집이 빽빽하고, 모든 시설이 놓일 수 있고 규칙에 걸리지 않는다", () => {
+    const grid = getTerrainGrid("pyeongchang");
+    const residents = getResidents("pyeongchang");
+    for (const scene of [3, 4]) {
+      const { state, facilities } = seedStageScene("pyeongchang", 3, scene);
+      expect(facilities.filter((f) => RESIDENTIAL.includes(f.type)).length).toBeGreaterThanOrEqual(100);
+      const placed: typeof facilities = [];
+      for (const f of facilities) {
+        expect(canPlace({ grid, facilities: placed, residents }, f.type, f.x, f.y).ok, `${f.type} (${f.x},${f.y})`).toBe(true);
+        placed.push(f);
+      }
+      const requests = (state.requests ?? []) as NotebookRequest[];
+      const issues = checkAll({ grid, landuse: (state.landuse ?? {}) as Landuse, facilities, requests, residents });
+      expect(issues).toEqual([]);
+      for (const kind of ["school", "bus_stop", "market", "shop", "factory", "park", "playground"] as const) {
+        expect(facilities.some((f) => f.type === kind), kind).toBe(true);
+      }
+      expect(walkerCountFor(facilities.length, Object.keys(state.landuse ?? {}).length)).toBeGreaterThanOrEqual(30);
+    }
+    const portfolio = fillDemoPortfolio({ groupNumber: DEMO_GROUP_NUMBER, terrainId: "pyeongchang", scenes: {}, surveyMarks: null, centralProblem: null });
+    expect(portfolio.scenes[3]?.facilities).toEqual(seedStageScene("pyeongchang", 3, 4).facilities);
   });
 
   it("되돌리기 단계마다 열린 단계, 장면, 시설이 맞다", () => {

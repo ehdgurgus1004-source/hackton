@@ -32,7 +32,7 @@ import { registerCellResolver } from "@/components/map/cellPick";
 import { Building, FlatFacility, facilityTop } from "@/components/map/buildings3d";
 import { Clouds, DecorLayer, SKY_HORIZON, Sky, Terrain, Water } from "@/components/map/terrain3d";
 import Walkers from "@/components/map/walkers3d";
-import { walkerCountFor } from "@/lib/walkers";
+import { walkerBlockedCells, walkerCountFor } from "@/lib/walkers";
 import VillagerFigure, { type Villager3D } from "@/components/map/villager3d";
 
 export type { Villager3D };
@@ -81,6 +81,7 @@ function parseRgba(css: string): { color: string; opacity: number } {
 // 이름표: 시설과 주민 위에 emoji와 이름을 띄운다. 이름표마다 React 루트를 만드는 drei Html 대신,
 // 캔버스 위의 글자 층 하나에 그리고 매 장면마다 3D 위치를 화면 위치로 옮긴다. 늘 정면을 본다.
 const NAMES_KEY = "map3d-names";
+const UNLABELED: ReadonlySet<string> = new Set(["road", "bridge", "walkway", "bike_path"]);
 
 type Label = { key: string; at: [number, number, number]; text: string; tone: "facility" | "resident" | "sticker" | "alert" };
 
@@ -392,8 +393,8 @@ export default function Map3D({
   const decor = useMemo(() => scatterDecor(hf, new Set(facilityKey ? facilityKey.split("|") : [])), [hf, facilityKey]);
 
   const blockedKey = useMemo(
-    () => [facilityKey, ...residents.map((r) => cellKey(r.home.x, r.home.y))].join("|"),
-    [facilityKey, residents],
+    () => [...walkerBlockedCells(facilities, residents.map((r) => r.home))].join("|"),
+    [facilities, residents],
   );
   const walkerBlocked = useMemo(() => new Set(blockedKey.split("|").filter(Boolean)), [blockedKey]);
   const zoneCells = Object.keys(landuse).length;
@@ -432,7 +433,8 @@ export default function Map3D({
   const labels = useMemo<Label[]>(() => {
     const top = (x: number, y: number) => cellTop(hf, x, y);
     const at = (x: number, y: number) => cellCenterOf(x, y, w, h);
-    const out: Label[] = facilities.map((f) => {
+    // 길(도로·다리·산책로·자전거 길)은 이름표를 달지 않는다. 큰 도시에서 글자가 겹치고 화면이 느려진다.
+    const out: Label[] = facilities.filter((f) => !UNLABELED.has(f.type)).map((f) => {
       const [cx, cz] = at(f.x, f.y);
       const info = FACILITY_BY_ID[f.type as FacilityId];
       return {

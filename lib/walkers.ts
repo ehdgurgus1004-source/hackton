@@ -10,6 +10,17 @@ export function walkerCountFor(buildingCount: number, zoneCellCount = 0): number
   return Math.min(WALKER_MAX, n);
 }
 
+// 사람이 걸어 다니는 시설(길, 정류장, 공원). 이 칸은 막지 않아 행인이 도로와 공원을 따라 걷는다.
+export const WALKABLE_FACILITIES: ReadonlySet<string> = new Set(["road", "walkway", "bike_path", "bus_stop", "park", "playground", "shared_garden"]);
+
+// 행인이 들어가지 않는 칸: 걸을 수 있는 시설이 아닌 건물 칸과 주민 집 칸.
+export function walkerBlockedCells(facilities: readonly { type: string; x: number; y: number }[], homes: readonly { x: number; y: number }[]): Set<string> {
+  const out = new Set<string>();
+  for (const f of facilities) if (!WALKABLE_FACILITIES.has(f.type)) out.add(cellKey(f.x, f.y));
+  for (const h of homes) out.add(cellKey(h.x, h.y));
+  return out;
+}
+
 type Kinds = readonly (readonly string[])[];
 type Flags = readonly (readonly boolean[])[] | undefined;
 
