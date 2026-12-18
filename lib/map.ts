@@ -50,10 +50,11 @@ export const LANDUSE_KINDS: Record<LanduseKind, { name: string; color: string; m
   ind: { name: "산업", color: "rgba(168, 85, 247, 0.4)", mark: "산" },
   green: { name: "녹지", color: "rgba(34, 197, 94, 0.42)", mark: "녹" },
   com: { name: "상업", color: "rgba(239, 68, 68, 0.38)", mark: "상" },
+  prob: { name: "문제", color: "rgba(249, 115, 22, 0.5)", mark: "문" },
   cons: { name: "보전", color: "rgba(30, 64, 175, 0.38)", mark: "보" },
 };
 
-export const LANDUSE_ORDER: LanduseKind[] = ["res", "ind", "green", "com", "cons"];
+export const LANDUSE_ORDER: LanduseKind[] = ["res", "ind", "green", "com", "prob", "cons"];
 
 // 학생 화면의 구역 이름 옆에 붙이는 쉬운 설명
 export const LANDUSE_HELP: Record<LanduseKind, string> = {
@@ -61,6 +62,7 @@ export const LANDUSE_HELP: Record<LanduseKind, string> = {
   ind: "공장, 일터, 농사 시설",
   green: "숲, 공원, 쉬는 땅",
   com: "가게, 시장, 식당",
+  prob: "주민 조사로 찾은 문제가 있는 곳",
   cons: "그대로 지키는 땅(물가, 산)",
 };
 

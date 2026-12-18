@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { getTerrainGrid, mapSize } from "@/lib/map";
-import { demoNextStep, demoSceneStep, demoSurveyStep, isSceneAfter, canMarkSurvey, canSubmitSurvey, nextSurveyStep, parseCentralProblem, problemsFromCentral, surveyStepOf, tallyMarks, applyPending, stickerOf, villagerSpot, SURVEY_STICKERS, type MarkInput, type SurveyMark } from "@/lib/survey";
+import { demoNextStep, demoSceneOf, demoSceneStep, demoSurveyStep, canMarkSurvey, canSubmitSurvey, nextSurveyStep, parseCentralProblem, problemsFromCentral, surveyStepOf, tallyMarks, applyPending, stickerOf, villagerSpot, SURVEY_STICKERS, type MarkInput, type SurveyMark } from "@/lib/survey";
 
 function findCell(pred: (kind: string) => boolean) {
   const grid = getTerrainGrid("gimpo");
@@ -117,32 +117,28 @@ describe("problemsFromCentral", () => {
   });
 });
 
-describe("demoSceneStep (가정·기술 활동 전/후)", () => {
-  const base = { groupNumber: 1, openStage: 2, after: false };
-  it("가정: 전은 사회 끝, 후는 가정 끝", () => {
-    expect(demoSceneStep({ ...base, action: "next" })).toEqual({ ok: true, level: "home", after: true });
-    expect(demoSceneStep({ ...base, after: true, action: "prev" })).toEqual({ ok: true, level: "social", after: false });
-  });
-  it("기술: 전은 가정 끝, 후는 기술 끝", () => {
-    expect(demoSceneStep({ ...base, openStage: 3, action: "next" })).toEqual({ ok: true, level: "tech", after: true });
-    expect(demoSceneStep({ ...base, openStage: 3, after: true, action: "prev" })).toEqual({ ok: true, level: "home", after: false });
+describe("demoSceneStep (가정 3장면·기술 4장면)", () => {
+  const base = { groupNumber: 1, openStage: 2, scene: 1 };
+  it("가정은 1→2→3, 기술은 1→2→3→4로 오간다", () => {
+    expect(demoSceneStep({ ...base, action: "next" })).toEqual({ ok: true, scene: 2 });
+    expect(demoSceneStep({ ...base, scene: 3, action: "prev" })).toEqual({ ok: true, scene: 2 });
+    expect(demoSceneStep({ ...base, scene: 3, action: "next" })).toMatchObject({ ok: false, status: 409 });
+    expect(demoSceneStep({ ...base, openStage: 3, scene: 3, action: "next" })).toEqual({ ok: true, scene: 4 });
+    expect(demoSceneStep({ ...base, openStage: 3, scene: 4, action: "next" })).toMatchObject({ ok: false, status: 409 });
+    expect(demoSceneStep({ ...base, action: "prev" })).toMatchObject({ ok: false, status: 409 });
   });
   it("1모둠만, 열린 교과만 허용한다", () => {
     expect(demoSceneStep({ ...base, groupNumber: 2, action: "next" })).toMatchObject({ ok: false, status: 403 });
     expect(demoSceneStep({ ...base, openStage: 1, action: "next" })).toMatchObject({ ok: false, status: 409 });
-    expect(demoSceneStep({ ...base, openStage: 0, action: "next" })).toMatchObject({ ok: false, status: 409 });
-    expect(demoSceneStep({ ...base, action: "prev" })).toMatchObject({ ok: false, status: 409 });
-    expect(demoSceneStep({ ...base, after: true, action: "next" })).toMatchObject({ ok: false, status: 409 });
     expect(demoSceneStep({ ...base, action: "jump" })).toMatchObject({ ok: false, status: 400 });
   });
-  it("활동 후인지는 부탁(가정)·시설(기술)로 안다", () => {
-    expect(isSceneAfter(2, { requests: 3, facilities: 0 })).toBe(true);
-    expect(isSceneAfter(2, { requests: 0, facilities: 5 })).toBe(false);
-    expect(isSceneAfter(3, { requests: 3, facilities: 0 })).toBe(false);
-    expect(isSceneAfter(3, { requests: 3, facilities: 5 })).toBe(true);
+  it("장면 번호는 state.demoScene에서 읽고, 없거나 이상하면 1", () => {
+    expect(demoSceneOf(3, { demoScene: 4, requests: [], facilities: [] })).toBe(4);
+    expect(demoSceneOf(2, { demoScene: 4 })).toBe(1);
+    expect(demoSceneOf(2, { requests: [{}] })).toBe(1);
+    expect(demoSceneOf(2, null)).toBe(1);
   });
 });
-
 describe("surveyStepOf", () => {
   it("열이 없거나 이상하면 0", () => {
     expect(surveyStepOf({ survey_step: 3 })).toBe(3);

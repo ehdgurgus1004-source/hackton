@@ -3,7 +3,7 @@
 // classes.code는 영문 대문자·숫자 6자리만 되므로 설계서의 EXAMPLE 대신 EXAMPL을 쓴다.
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { DEFAULT_GROUP_TERRAIN, type TerrainId } from "@/data/terrains";
-import { seedGroup, seedSurveyMarks, seedSurveyScene, type DemoLevel } from "@/lib/seedState";
+import { seedGroup, seedStageScene, seedSurveyMarks, seedSurveyScene, type DemoLevel, type GroupSeed } from "@/lib/seedState";
 
 export const EXAMPLE_CLASS_CODE = "EXAMPL";
 export const DEMO_TERRAIN: TerrainId = "gimpo";
@@ -38,18 +38,10 @@ export async function findDemoGroup(client: SupabaseClient): Promise<{ id: strin
   return data;
 }
 
-// 모둠 하나를 그 상태로 만든다. 모둠의 시설, 장면, 대화, 코멘트는 먼저 지운다.
-// keepOpenStage가 true면 교사가 연 교과(open_stage)는 그대로 둔다.
-export async function applyGroupSeed(
-  client: SupabaseClient,
-  groupId: string,
-  terrainId: TerrainId,
-  level: DemoLevel,
-  readOnly: boolean,
-  keepOpenStage = false,
-): Promise<void> {
-  const seed = seedGroup(terrainId, level);
+type RowsSeed = { facilities: GroupSeed["facilities"]; snapshots: GroupSeed["snapshots"] };
 
+// 모둠의 시설, 장면, 대화, 코멘트를 지우고 seed의 장면과 시설을 넣는다.
+async function replaceGroupRows(client: SupabaseClient, groupId: string, seed: RowsSeed): Promise<void> {
   for (const table of GROUP_TABLES) {
     const { error } = await client.from(table).delete().eq("group_id", groupId);
     if (error) fail(`${table} 지우기`, error);
@@ -66,6 +58,30 @@ export async function applyGroupSeed(
     );
     if (error) fail("시설 넣기", error);
   }
+}
+
+// 시연용 가정(2)·기술(3) 장면을 넣는다. 교과(open_stage)와 읽기 전용 여부는 그대로 두고, 장면 번호는 state.demoScene에 남긴다.
+export async function applyDemoStageScene(client: SupabaseClient, groupId: string, terrainId: TerrainId, openStage: 2 | 3, scene: number): Promise<void> {
+  const seed = seedStageScene(terrainId, openStage, scene);
+  await replaceGroupRows(client, groupId, seed);
+  const { error } = await client
+    .from("groups")
+    .update({ state: seed.state, survey_step: 0, updated_at: new Date().toISOString() })
+    .eq("id", groupId);
+  if (error) fail("장면 바꾸기", error);
+}
+// 모둠 하나를 그 상태로 만든다. 모둠의 시설, 장면, 대화, 코멘트는 먼저 지운다.
+// keepOpenStage가 true면 교사가 연 교과(open_stage)는 그대로 둔다.
+export async function applyGroupSeed(
+  client: SupabaseClient,
+  groupId: string,
+  terrainId: TerrainId,
+  level: DemoLevel,
+  readOnly: boolean,
+  keepOpenStage = false,
+): Promise<void> {
+  const seed = seedGroup(terrainId, level);
+  await replaceGroupRows(client, groupId, seed);
   const { error } = await client
     .from("groups")
     .update({

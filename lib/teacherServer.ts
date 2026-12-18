@@ -103,8 +103,7 @@ export async function readMirror(group: TeacherGroupRow, isExample: boolean) {
     .maybeSingle();
   const leadRow = lead as unknown as TeacherGroupRow | null;
   if (!leadRow || !canMirror(group, leadRow)) return null;
-  const { count } = await db().from("placements").select("id", { count: "exact", head: true }).eq("group_id", leadRow.id);
-  return mirrorGroup(group, leadRow, count ?? 0);
+  return mirrorGroup(group, leadRow);
 }
 
 export function groupView(
@@ -155,13 +154,12 @@ export function mirrorForDisplay(
   const lead = rows.find((g) => g.number === DEMO_GROUP_NUMBER);
   const mirroredIds = new Set<string>();
   if (!lead) return { rows, placements, surveyMarks, mirroredIds };
-  const leadCount = placements.filter((p) => p.group_id === lead.id).length;
   const leadMarks = surveyMarks.filter((m) => m.groupId === lead.id);
   let outPlacements = placements;
   let outMarks = surveyMarks;
   const outRows = rows.map((g) => {
     if (!canMirror(g, lead)) return g;
-    const m = mirrorGroup(g, lead, leadCount);
+    const m = mirrorGroup(g, lead);
     mirroredIds.add(g.id);
     outPlacements = [
       ...outPlacements.filter((p) => p.group_id !== g.id),

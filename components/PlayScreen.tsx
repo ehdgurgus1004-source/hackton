@@ -11,13 +11,13 @@ import SurveyOverview from "@/components/stage1/SurveyOverview";
 import SurveyStage, { useSurveyData, type SurveyApi } from "@/components/stage1/SurveyStage";
 import TechStage from "@/components/stage3/TechStage";
 import { TERRAINS } from "@/data/terrains";
-import { DEMO_GROUP_NUMBER, demoSceneStep, demoSurveyStep } from "@/lib/survey";
+import { DEMO_GROUP_NUMBER, DEMO_SCENE_NAMES, demoSceneStep, demoSurveyStep, isDemoSceneStage } from "@/lib/survey";
 import { CELL_KINDS, CELL_KIND_ORDER } from "@/lib/map";
 import {
   clearStudentLogin,
   dismissSyncNotice,
   readOpenStage,
-  readSceneAfter,
+  readDemoScene,
   readStudentLogin,
   readSyncNotice,
   readSurveyStep,
@@ -61,19 +61,19 @@ const SURVEY_SCENE_NAMES: Record<number, string> = { 0: "시작 전", 1: "주민
 function DemoStepButtons({ login, openStage }: { login: StudentLogin; openStage: number }) {
   const getStep = useCallback(() => readSurveyStep(login), [login]);
   const step = useSyncExternalStore(subscribeStudentLogin, getStep, () => 0);
-  const getAfter = useCallback(() => readSceneAfter(login), [login]);
-  const after = useSyncExternalStore(subscribeStudentLogin, getAfter, () => false);
-  const scene = openStage === 2 || openStage === 3;
+  const getScene = useCallback(() => readDemoScene(login), [login]);
+  const sceneNo = useSyncExternalStore(subscribeStudentLogin, getScene, () => 1);
+  const scene = isDemoSceneStage(openStage);
   const base = { groupNumber: login.groupNumber, openStage };
-  const canPrev = scene ? demoSceneStep({ ...base, after, action: "prev" }).ok : demoSurveyStep({ ...base, step, action: "prev" }).ok;
-  const canNext = scene ? demoSceneStep({ ...base, after, action: "next" }).ok : demoSurveyStep({ ...base, step, action: "next" }).ok;
+  const canPrev = scene ? demoSceneStep({ ...base, scene: sceneNo, action: "prev" }).ok : demoSurveyStep({ ...base, step, action: "prev" }).ok;
+  const canNext = scene ? demoSceneStep({ ...base, scene: sceneNo, action: "next" }).ok : demoSurveyStep({ ...base, step, action: "next" }).ok;
   const cls = "rounded-md border-2 border-neutral-400 px-3 py-1 hover:border-neutral-900 disabled:opacity-40 disabled:hover:border-neutral-400";
   return (
     <span className="flex items-center gap-2" aria-label="시연용 단계 넘기기">
       <button type="button" className={cls} disabled={!canPrev} onClick={() => sendDemoStep(login, "prev")}>
         ◀ 이전
       </button>
-      {scene ? <span className="font-bold text-neutral-900">{after ? "활동 후" : "활동 전"}</span> : <span className="font-bold text-neutral-900">{SURVEY_SCENE_NAMES[step] ?? "주민 조사"}</span>}
+      {scene ? <span className="font-bold text-neutral-900">{isDemoSceneStage(openStage) ? DEMO_SCENE_NAMES[openStage][sceneNo - 1] : ""}</span> : <span className="font-bold text-neutral-900">{SURVEY_SCENE_NAMES[step] ?? "주민 조사"}</span>}
       <button type="button" className={cls} disabled={!canNext} onClick={() => sendDemoStep(login, "next")}>
         다음 ▶
       </button>

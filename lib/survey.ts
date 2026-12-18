@@ -41,37 +41,43 @@ export function demoNextStep(step: number, action: DemoStepAction): number {
   return step === 6 ? 5 : step >= 2 && step <= 5 ? 1 : step;
 }
 
-export function demoSurveyStep(input: { groupNumber: number; openStage: number; readOnly?: boolean; step: number; action: unknown }): DemoStepCheck {
+export function demoSurveyStep(input: { groupNumber: number; openStage: number; step: number; action: unknown }): DemoStepCheck {
   if (input.groupNumber !== DEMO_GROUP_NUMBER) return { ok: false, status: 403, message: "이 단추는 1모둠만 쓸 수 있어요." };
   if (input.action !== "next" && input.action !== "prev") return { ok: false, status: 400, message: "누른 단추를 확인해 주세요." };
-  if (input.readOnly) return { ok: false, status: 403, message: "이 모둠은 읽기만 할 수 있어요." };
   if (input.openStage !== 1) return { ok: false, status: 409, message: "지금은 이 교과에서 넘길 단계가 없어요." };
   const next = demoNextStep(input.step, input.action);
   if (next === input.step) return { ok: false, status: 409, message: "더 넘길 수 없어요." };
   return { ok: true, step: next };
 }
 
-// 시연용: 가정(2단계)·기술(3단계)이 열렸을 때 1모둠은 그 교과 활동의 전/후 장면을 오간다.
-// 전 = 이전 교과가 끝난 예시 장면, 후 = 이 교과가 끝난 예시 장면.
-export type DemoSceneLevel = "social" | "home" | "tech";
-export type DemoSceneCheck = { ok: true; level: DemoSceneLevel; after: boolean } | { ok: false; status: 400 | 403 | 409; message: string };
+// 시연용: 가정(2단계)·기술(3단계)이 열렸을 때 1모둠은 그 교과의 장면을 이전/다음으로 오간다.
+// 장면 번호는 추정하지 않고 모둠 state의 demoScene에 따로 저장한다(없으면 1번). 읽기 전용 학급(예시 학급)에서도 시연 장면은 바꿀 수 있다.
+export const DEMO_SCENE_NAMES: Record<2 | 3, string[]> = {
+  2: ["3D 마을", "부탁 수첩", "건물 완성"],
+  3: ["집 지은 마을", "지형 조건 수첩", "도시 완성", "세 기준 평가"],
+};
 
-export function demoSceneStep(input: { groupNumber: number; openStage: number; readOnly?: boolean; after: boolean; action: unknown }): DemoSceneCheck {
+export function isDemoSceneStage(openStage: number): openStage is 2 | 3 {
+  return openStage === 2 || openStage === 3;
+}
+
+// 저장된 장면 번호를 읽는다. 없거나 범위 밖이면 1번.
+export function demoSceneOf(openStage: number, state: unknown): number {
+  if (!isDemoSceneStage(openStage)) return 1;
+  const value = (state as { demoScene?: unknown } | null)?.demoScene;
+  return typeof value === "number" && Number.isInteger(value) && value >= 1 && value <= DEMO_SCENE_NAMES[openStage].length ? value : 1;
+}
+
+export type DemoSceneCheck = { ok: true; scene: number } | { ok: false; status: 400 | 403 | 409; message: string };
+
+export function demoSceneStep(input: { groupNumber: number; openStage: number; scene: number; action: unknown }): DemoSceneCheck {
   if (input.groupNumber !== DEMO_GROUP_NUMBER) return { ok: false, status: 403, message: "이 단추는 1모둠만 쓸 수 있어요." };
   if (input.action !== "next" && input.action !== "prev") return { ok: false, status: 400, message: "누른 단추를 확인해 주세요." };
-  if (input.readOnly) return { ok: false, status: 403, message: "이 모둠은 읽기만 할 수 있어요." };
-  if (input.openStage !== 2 && input.openStage !== 3) return { ok: false, status: 409, message: "지금은 이 교과에서 넘길 단계가 없어요." };
-  const wantAfter = input.action === "next";
-  if (wantAfter === input.after) return { ok: false, status: 409, message: "더 넘길 수 없어요." };
-  const level: DemoSceneLevel = input.openStage === 2 ? (wantAfter ? "home" : "social") : wantAfter ? "tech" : "home";
-  return { ok: true, level, after: wantAfter };
+  if (!isDemoSceneStage(input.openStage)) return { ok: false, status: 409, message: "지금은 이 교과에서 넘길 단계가 없어요." };
+  const scene = input.scene + (input.action === "next" ? 1 : -1);
+  if (scene < 1 || scene > DEMO_SCENE_NAMES[input.openStage].length) return { ok: false, status: 409, message: "더 넘길 수 없어요." };
+  return { ok: true, scene };
 }
-
-// 지금 장면이 활동 후인지. 가정은 부탁 수첩에 부탁이 있으면, 기술은 시설이 하나라도 있으면 후다.
-export function isSceneAfter(openStage: number, counts: { requests: number; facilities: number }): boolean {
-  return openStage === 2 ? counts.requests > 0 : openStage === 3 ? counts.facilities > 0 : false;
-}
-
 // DB 행에서 survey_step을 읽는다. 열이 없거나 이상한 값이면 0(조사 안 함).
 export function surveyStepOf(row: unknown): number {
   const value = (row as { survey_step?: unknown } | null)?.survey_step;

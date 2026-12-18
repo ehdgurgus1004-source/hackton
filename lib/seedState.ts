@@ -1,12 +1,13 @@
 // 11장 예시 자료를 모둠 state와 세 장면(snapshots)으로 바꾼다. 순수 함수라서 테스트할 수 있다.
 // 좌표와 문장은 data/seeds.ts(= data/prepared/seeds.json)에서 그대로 읽는다.
 // 장면 1(사회 끝) = 문제 + 토지이용, 장면 2(가정 끝) = + 부탁, 장면 3(기술 끝) = + 시설.
-import { FACILITY_BY_ID } from "@/data/facilities";
+import { FACILITY_BY_ID, HOME_STAGE_FACILITIES } from "@/data/facilities";
 import { getResidents } from "@/data/residents";
 import { SEEDS } from "@/data/seeds";
 import type { TerrainId } from "@/data/terrains";
 import { getTerrainGrid } from "@/lib/map";
-import { cellDistance, expandLanduse, type NotebookRequest, type PlacedFacility } from "@/lib/rules";
+import { cellDistance, expandLanduse, type Landuse, type NotebookRequest, type PlacedFacility } from "@/lib/rules";
+import { normalizeEvaluation } from "@/lib/evaluation";
 import { RECORDER_FIXED_QUESTIONS, type Problem } from "@/lib/social";
 import type { CentralProblem } from "@/lib/survey";
 import type { GroupState } from "@/lib/store";
@@ -95,6 +96,19 @@ function selfCheckText(terrainId: TerrainId, r: NotebookRequest, facilities: Pla
     : `집에서 가장 가까운 ${name}까지 ${nearest}칸 (${r.distance}칸보다 멀리)`;
 }
 
+// 예시 구역 배정에 '문제 구역'을 더한다: 주민 조사로 찾은 문제 칸(11장 문제 좌표)을 문제 구역으로 칠한다. 보전 구역과 물 칸은 건드리지 않는다.
+export function withProblemZones(terrainId: TerrainId, landuse: Landuse): Landuse {
+  const grid = getTerrainGrid(terrainId);
+  const out: Landuse = { ...landuse };
+  for (const p of SEEDS[terrainId].problems) {
+    const key = `${p.x},${p.y}`;
+    const kind = grid[p.y]?.[p.x];
+    if (!kind || kind === "W" || kind === "L" || out[key] === "cons") continue;
+    out[key] = "prob";
+  }
+  return out;
+}
+
 export function seedScenes(terrainId: TerrainId): Record<1 | 2 | 3, SceneState> {
   const seed = SEEDS[terrainId];
   const residents = getResidents(terrainId);
@@ -104,7 +118,7 @@ export function seedScenes(terrainId: TerrainId): Record<1 | 2 | 3, SceneState> 
     problems,
     problemList: seed.problemList,
     centralProblem: seedCentralProblem(terrainId),
-    landuse: expandLanduse(getTerrainGrid(terrainId), seed.landuse),
+    landuse: withProblemZones(terrainId, expandLanduse(getTerrainGrid(terrainId), seed.landuse)),
     landuseReason: seed.landuseReason,
     recorder: {
       evidence: {
@@ -159,6 +173,44 @@ export type GroupSeed = {
   snapshots: { stage: 1 | 2 | 3; state: SceneState }[];
 };
 
+const EXAMPLE_EVALUATION = {
+  needs: "주민의 부탁이 지켜졌는지 수첩으로 확인했다.",
+  conditions: "물가와 산 같은 땅 조건을 살펴 시설 자리를 골랐다.",
+  sustainability: "보전 구역은 그대로 두고 오래 쓸 수 있게 놓았다.",
+  improvement: "문제 구역 가까이에 필요한 시설을 더해 불편을 줄였다.",
+};
+
+export type StageSceneSeed = { state: Record<string, unknown>; facilities: PlacedFacility[]; snapshots: GroupSeed["snapshots"] };
+
+// 시연 가정(2단계) 3장면: 1 3D 마을(부탁 없음) / 2 인터뷰 뒤 부탁 수첩 / 3 집과 건물이 지어진 마을.
+// 시연 기술(3단계) 4장면: 1 집 지은 마을 / 2 지형 조건이 정리된 수첩 / 3 상업·산업·녹지·재개발까지 놓은 완성 도시 / 4 세 기준 평가.
+// 장면 번호는 state.demoScene에 남겨, 부탁이나 시설이 있는지로 추정하지 않는다.
+export function seedStageScene(terrainId: TerrainId, openStage: 2 | 3, scene: number): StageSceneSeed {
+  const scenes = seedScenes(terrainId);
+  const requests = scenes[2].requests ?? [];
+  const homeFacilities = scenes[3].facilities.filter((f) => HOME_STAGE_FACILITIES.includes(f.type));
+  const { facilities: _s1, ...base } = scenes[1];
+  void _s1;
+  const home = (extra: Partial<GroupState>): Record<string, unknown> => ({ ...base, ...extra, demoScene: scene });
+  const selfCheck = (list: PlacedFacility[]) => Object.fromEntries(requests.map((r) => [r.id, selfCheckText(terrainId, r, list)]));
+  const snaps = (stages: (1 | 2 | 3)[]) => stages.map((stage) => ({ stage, state: scenes[stage] }));
+
+  if (openStage === 2) {
+    if (scene === 1) return { state: home({ requests: [], exampleNotebook: false }), facilities: [], snapshots: snaps([1]) };
+    if (scene === 2) return { state: home({ requests, exampleNotebook: false, interview: [] }), facilities: [], snapshots: snaps([1]) };
+    return { state: home({ requests, exampleNotebook: false, interview: [], interviewSubmittedAt: SEED_TIME }), facilities: homeFacilities, snapshots: snaps([1]) };
+  }
+  const { facilities: full, ...city } = scenes[3];
+  const tech = (extra: Record<string, unknown>) => ({ ...base, requests, exampleNotebook: false, interview: [], interviewSubmittedAt: SEED_TIME, ...extra, demoScene: scene });
+  if (scene === 1) return { state: tech({}), facilities: homeFacilities, snapshots: snaps([1, 2]) };
+  if (scene === 2) {
+    const conditions = "물가와 숲·산 칸에는 시설을 놓기 어렵다. 보전 구역과 도로·다리 자리도 먼저 살핀다.";
+    return { state: tech({ selfCheck: selfCheck(homeFacilities), evaluation: { ...normalizeEvaluation(null), conditions } }), facilities: homeFacilities, snapshots: snaps([1, 2]) };
+  }
+  const built = { ...city, submittedAt: null, reflection: "", selfCheck: selfCheck(full), demoScene: scene };
+  if (scene === 3) return { state: built, facilities: full, snapshots: snaps([1, 2]) };
+  return { state: { ...city, evaluation: EXAMPLE_EVALUATION, demoScene: scene }, facilities: full, snapshots: snaps([1, 2, 3]) };
+}
 export function seedGroup(terrainId: TerrainId, level: DemoLevel): GroupSeed {
   const openStage = LEVEL_OPEN_STAGE[level];
   if (openStage === 0) return { openStage, state: {}, facilities: [], snapshots: [] };

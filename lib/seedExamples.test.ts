@@ -4,8 +4,9 @@ import { getResidents } from "@/data/residents";
 import { getTerrainGrid, mapSize } from "@/lib/map";
 import { stripInterviewText, verdictSummary } from "@/lib/portfolio";
 import { canPlace, checkAll, requestStatus } from "@/lib/rules";
-import { applyDemoSurveyScene, applyGroupSeed } from "@/lib/seedDb";
-import { LEVEL_OPEN_STAGE, seedFacilities, seedGroup, seedScenes, seedSurveyMarks, seedSurveyScene } from "@/lib/seedState";
+import { isEvaluationComplete } from "@/lib/evaluation";
+import { applyDemoStageScene, applyDemoSurveyScene, applyGroupSeed } from "@/lib/seedDb";
+import { LEVEL_OPEN_STAGE, seedFacilities, seedGroup, seedScenes, seedStageScene, seedSurveyMarks, seedSurveyScene } from "@/lib/seedState";
 import type { InterviewMessage } from "@/lib/store";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
@@ -137,6 +138,35 @@ describe("시연 되돌리기", () => {
     await applyDemoSurveyScene(fakeClient(calls), "g1", "pyeongchang", 6);
     expect(calls.map((c) => `${c.table}:${c.op}`)).toEqual(["survey_marks:delete", "survey_marks:insert", "groups:update"]);
     expect(calls[2].arg).toMatchObject({ survey_step: 6 });
+  });
+
+  it("평창 예시 구역 배정에는 문제 구역이 몇 칸 들어 있다", () => {
+    const zones = seedScenes("pyeongchang")[1].landuse ?? {};
+    expect(Object.values(zones).filter((k) => k === "prob").length).toBeGreaterThanOrEqual(3);
+  });
+
+  it("시연 가정·기술 장면은 부탁·시설·수첩·평가가 차례로 채워진다", () => {
+    const at = (stage: 2 | 3, n: number) => seedStageScene("pyeongchang", stage, n);
+    const count = (s: ReturnType<typeof at>, key: string) => ((s.state[key] as unknown[] | undefined) ?? []).length;
+    expect([1, 2, 3].map((n) => at(2, n).state.demoScene)).toEqual([1, 2, 3]);
+    expect([count(at(2, 1), "requests"), count(at(2, 2), "requests") > 0]).toEqual([0, true]);
+    expect([at(2, 2).facilities.length, at(2, 3).facilities.length > 0]).toEqual([0, true]);
+    const home = at(2, 3).facilities.length;
+    expect(at(3, 1).facilities).toHaveLength(home);
+    expect(Object.keys(at(3, 2).state.selfCheck as object).length).toBeGreaterThan(0);
+    expect(at(3, 3).facilities).toHaveLength(seedFacilities("pyeongchang").length);
+    expect(at(3, 3).state.submittedAt).toBeNull();
+    expect(isEvaluationComplete(at(3, 3).state.evaluation)).toBe(false);
+    expect(isEvaluationComplete(at(3, 4).state.evaluation)).toBe(true);
+  });
+
+  it("시연 장면 넣기는 읽기 전용 값과 교과를 건드리지 않고 장면 번호를 state에 남긴다", async () => {
+    const calls: Call[] = [];
+    await applyDemoStageScene(fakeClient(calls), "g1", "pyeongchang", 3, 4);
+    const group = calls.find((c) => c.table === "groups")?.arg as Record<string, unknown>;
+    expect(group).not.toHaveProperty("read_only");
+    expect(group).not.toHaveProperty("open_stage");
+    expect(group.state).toMatchObject({ demoScene: 4 });
   });
 
   it("기술 끝이면 시설이 placements에 들어간다", async () => {

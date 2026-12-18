@@ -7,7 +7,7 @@ import { EMPTY_EVALUATION, type Evaluation } from "@/lib/evaluation";
 import type { Landuse, NotebookRequest, PlacedFacility, RuleId, TerrainEdits } from "@/lib/rules";
 import type { Problem, RecorderStep, RecorderTurn } from "@/lib/social";
 import type { PendingQuestion } from "@/lib/stage3";
-import { demoSceneStep, demoSurveyStep, isSceneAfter, type CentralProblem, type SurveyMark, type SurveyMarkOp } from "@/lib/survey";
+import { demoSceneOf, demoSceneStep, demoSurveyStep, isDemoSceneStage, type CentralProblem, type SurveyMark, type SurveyMarkOp } from "@/lib/survey";
 
 export type StudentLogin = {
   classCode: string;
@@ -243,10 +243,10 @@ export function readSurveyStep(login: StudentLogin): number {
   return entryOf(login).surveyStep;
 }
 
-// 시연용 가정·기술: 지금 화면이 활동 후(부탁이 있거나 시설이 있음)인지.
-export function readSceneAfter(login: StudentLogin): boolean {
+// 시연용 가정·기술: 지금 장면 번호(서버가 state.demoScene에 저장한 값, 없으면 1).
+export function readDemoScene(login: StudentLogin): number {
   const e = entryOf(login);
-  return isSceneAfter(e.openStage ?? 0, { requests: e.state.requests.length, facilities: e.state.facilities.length });
+  return demoSceneOf(e.openStage ?? 0, e.state);
 }
 
 // 시연용 장면이 바뀐 뒤: 보낼 것과 폴링 보호를 버리고 서버의 새 상태를 바로 받아 그린다.
@@ -268,12 +268,12 @@ async function adoptServerNow(e: Entry): Promise<void> {
   notify();
 }
 
-// 시연용(1모둠 전용): 사회는 화면의 단계를 먼저 옮기고 서버에 보낸다. 가정·기술은 서버가 활동 전/후 장면으로 바꾼 뒤 바로 읽어 온다.
+// 시연용(1모둠 전용): 사회는 화면의 단계를 먼저 옮기고 서버에 보낸다. 가정·기술은 서버가 장면을 바꾼 뒤 바로 읽어 온다.
 export function sendDemoStep(login: StudentLogin, action: "next" | "prev"): void {
   const e = entryOf(login);
   const stage = e.openStage ?? 0;
-  if (stage === 2 || stage === 3) {
-    const scene = demoSceneStep({ groupNumber: login.groupNumber, openStage: stage, after: readSceneAfter(login), action });
+  if (isDemoSceneStage(stage)) {
+    const scene = demoSceneStep({ groupNumber: login.groupNumber, openStage: stage, scene: readDemoScene(login), action });
     if (!scene.ok) return;
     enqueue(e, async () => {
       const r = await api("/api/group/demo-step", "POST", { action });
