@@ -68,7 +68,8 @@ export function subscribeStudentLogin(listener: () => void): () => void {
 }
 
 // ── 모둠 상태(3단계) ─────────────────────────────────────────
-// 1·2단계 화면이 아직 없어서, 처음에는 11장의 예시 토지이용과 예시 수첩으로 시작한다.
+// 1단계 화면이 아직 없어서 토지이용은 11장의 예시로, 수첩도 처음에는 예시로 시작한다.
+// 2단계에서 처음 부탁을 받으면 예시 수첩은 모둠의 부탁으로 바뀐다.
 
 export type Decision = {
   id: string;
@@ -92,9 +93,25 @@ export type GroupState = {
   reflection: string;
   submittedAt: string | null;
   exampleNotebook: boolean;
+  interview: InterviewMessage[];
+  interviewSubmittedAt: string | null;
 };
 
 export type Snapshot = { stage: number; savedAt: string; state: GroupState };
+
+// 2단계 인터뷰의 한 줄. 6단계에서 messages 테이블로 옮긴다.
+export type Verdict = "correct" | "wrong" | "unsure";
+
+export type InterviewMessage = {
+  id: string;
+  residentId: string;
+  role: "student" | "resident";
+  text: string;
+  fallback: boolean;
+  verdict?: { kind: Verdict; basis: string };
+  reported?: boolean;
+  createdAt: string;
+};
 
 const groupKey = (login: StudentLogin) => `hackton.group.${login.classCode}.${login.groupNumber}`;
 const snapshotKey = (login: StudentLogin, stage: number) => `${groupKey(login)}.snapshot.${stage}`;
@@ -111,6 +128,8 @@ function initialGroupState(terrainId: TerrainId): GroupState {
     reflection: "",
     submittedAt: null,
     exampleNotebook: true,
+    interview: [],
+    interviewSubmittedAt: null,
   };
 }
 

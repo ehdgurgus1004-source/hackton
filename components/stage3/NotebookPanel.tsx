@@ -29,7 +29,7 @@ export default function NotebookPanel({ state, residents, submitMessage, onSelfC
         </h2>
         {state.exampleNotebook && (
           <p className="bg-neutral-100 px-2 py-1 text-xs text-neutral-700">
-            지금 수첩과 토지이용은 연습용 예시예요. 인터뷰 화면이 생기면 모둠이 받은 부탁으로 바뀌어요.
+            지금 수첩은 연습용 예시예요. 2단계에서 부탁을 받으면 모둠이 받은 부탁으로 바뀌어요. 토지이용도 아직 예시예요.
           </p>
         )}
         <ol className="flex flex-col gap-3">
