@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import ResidentPortrait from "@/components/ResidentPortrait";
 import ResidentAnswer from "@/components/stage2/ResidentAnswer";
 import { CONNECTION_FALLBACK_ANSWER, historyFor, MAX_QUESTION_LENGTH, type ResidentStreamEvent } from "@/lib/interview";
-import type { InterviewMessage } from "@/lib/store";
+import type { InterviewMessage, Verdict } from "@/lib/store";
 
 export type DialogResident = {
   id: string;
@@ -18,6 +18,7 @@ type Props = {
   resident: DialogResident;
   messages: InterviewMessage[];
   onAnswered: (question: string, answer: string, fallback: boolean) => void;
+  onVerdict: (messageId: string, kind: Verdict, basis: string) => void;
   onReport: (messageId: string) => void;
   onMakeRequest: (message: InterviewMessage) => void;
   onClose: () => void;
@@ -31,6 +32,7 @@ export default function InterviewDialog({
   resident,
   messages,
   onAnswered,
+  onVerdict,
   onReport,
   onMakeRequest,
   onClose,
@@ -154,6 +156,7 @@ export default function InterviewDialog({
                   key={m.id}
                   message={m}
                   residentName={resident.name}
+                  onVerdict={(kind, basis) => onVerdict(m.id, kind, basis)}
                   onReport={() => onReport(m.id)}
                   onMakeRequest={() => onMakeRequest(m)}
                 />
