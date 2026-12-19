@@ -258,7 +258,7 @@ export default function SurveyStage({ login, step, marks, postMark, talks, addTa
     );
   }
 
-  return <SurveyScene key={step} login={login} step={step} seat={seat} marks={marks} postMark={postMark} talks={talks} addTalk={addTalk} />;
+  return <SurveyScene login={login} step={step} seat={seat} marks={marks} postMark={postMark} talks={talks} addTalk={addTalk} />;
 }
 
 type Tool = string | null; // 스티커 글자, "erase"(떼기), 또는 고르지 않음
@@ -276,6 +276,18 @@ function SurveyScene({ login, step, seat, marks, postMark, talks, addTalk }: Sce
   const [heard, setHeard] = useState(0);
   const [tool, setTool] = useState<Tool>(null);
   const [notice, setNotice] = useState("");
+
+  // 주민이 바뀌면 대화만 처음부터 한다. 3D 지도(Canvas)는 다시 만들지 않는다.
+  const [shownStep, setShownStep] = useState(step);
+  if (shownStep !== step) {
+    setShownStep(step);
+    setTalk("alert");
+    setTalkSeat(step);
+    setTalkRun(0);
+    setHeard(0);
+    setTool(null);
+    setNotice("");
+  }
 
   // 처음부터 주민 모두가 마을에 있고, 지금 차례인 주민만 active(느낌표와 폴짝)다.
   const villagers = useMemo<Villager3D[]>(

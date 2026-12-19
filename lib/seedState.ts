@@ -10,7 +10,7 @@ import { cellDistance, expandLanduse, type Landuse, type NotebookRequest, type P
 import { normalizeEvaluation } from "@/lib/evaluation";
 import { RECORDER_FIXED_QUESTIONS, type Problem } from "@/lib/social";
 import type { CentralProblem } from "@/lib/survey";
-import type { GroupState } from "@/lib/store";
+import type { GroupState, InterviewMessage } from "@/lib/store";
 
 export type DemoLevel = "empty" | "social" | "home" | "tech";
 export const DEMO_LEVELS: { level: DemoLevel; label: string }[] = [
@@ -76,6 +76,21 @@ export function seedSurveyScene(terrainId: TerrainId, step: number): { state: Re
 
 export function seedRequests(terrainId: TerrainId): NotebookRequest[] {
   return SEEDS[terrainId].requests.map((r, i) => ({ id: `ex-${terrainId}-${i + 1}`, ...r }));
+}
+
+// 시연 기술 장면 4: 부탁으로 받은 주민 답(질문 + 답)과, 그 답에 이어진 부탁(sourceMessageId).
+export function seedInterview(terrainId: TerrainId, requests: NotebookRequest[]): { interview: InterviewMessage[]; requests: NotebookRequest[] } {
+  const interview: InterviewMessage[] = [];
+  const source = new Map<number, string>();
+  SEEDS[terrainId].interview.forEach((t, i) => {
+    const answerId = `ex-${terrainId}-a${i + 1}`;
+    interview.push(
+      { id: `ex-${terrainId}-q${i + 1}`, residentId: t.residentId, role: "student", text: t.question, fallback: false, createdAt: SEED_TIME },
+      { id: answerId, residentId: t.residentId, role: "resident", text: t.answer, fallback: true, createdAt: SEED_TIME, ...(t.verdict ? { verdict: t.verdict } : {}) },
+    );
+    t.requests.forEach((n) => source.set(n, answerId));
+  });
+  return { interview, requests: requests.map((r, i) => (source.has(i) ? { ...r, sourceMessageId: source.get(i) } : r)) };
 }
 
 // 시설 id는 placements 표 전체에서 유일해야 하므로 지형 이름을 앞에 붙인다.
@@ -209,7 +224,7 @@ export function seedStageScene(terrainId: TerrainId, openStage: 2 | 3, scene: nu
   }
   const built = { ...city, submittedAt: null, reflection: "", selfCheck: selfCheck(full), demoScene: scene };
   if (scene === 3) return { state: built, facilities: full, snapshots: snaps([1, 2]) };
-  return { state: { ...city, evaluation: EXAMPLE_EVALUATION, demoScene: scene }, facilities: full, snapshots: snaps([1, 2, 3]) };
+  return { state: { ...city, ...seedInterview(terrainId, requests), evaluation: EXAMPLE_EVALUATION, demoScene: scene }, facilities: full, snapshots: snaps([1, 2, 3]) };
 }
 export function seedGroup(terrainId: TerrainId, level: DemoLevel): GroupSeed {
   const openStage = LEVEL_OPEN_STAGE[level];

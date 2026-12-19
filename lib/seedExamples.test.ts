@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import seedsJson from "@/data/prepared/seeds.json";
+import preparedResidents from "@/data/prepared/residents.json";
+import { finalCheckItems } from "@/lib/finalCheck";
 import { RESIDENTIAL } from "@/data/facilities";
 import { getResidents } from "@/data/residents";
 import { getTerrainGrid, mapSize } from "@/lib/map";
@@ -198,6 +200,25 @@ describe("시연 되돌리기", () => {
     expect(at(3, 3).state.submittedAt).toBeNull();
     expect(isEvaluationComplete(at(3, 3).state.evaluation)).toBe(false);
     expect(isEvaluationComplete(at(3, 4).state.evaluation)).toBe(true);
+  });
+
+  it("시연 기술 장면 4에는 1모둠 주민 4명의 답이 부탁과 이어져 있어 '주민 말 점검'을 할 수 있다", () => {
+    const { state } = seedStageScene("pyeongchang", 3, 4);
+    const interview = state.interview as InterviewMessage[];
+    const items = finalCheckItems(interview, state.requests as NotebookRequest[]);
+    expect(items.every((item) => item.message !== null)).toBe(true);
+    expect(new Set(items.map((item) => item.message!.residentId))).toEqual(new Set(getResidents("pyeongchang").map((r) => r.id)));
+    // 답 글은 그 주민의 고정 답(residents.json) 그대로다.
+    for (const m of interview.filter((m) => m.role === "resident")) {
+      const profile = preparedResidents.residents.find((p) => p.id === m.residentId);
+      expect(profile?.fallbackAnswers.map((a) => a.answer)).toContain(m.text);
+    }
+    // 판정은 일부만 채워 두고 나머지는 학생이 고른다.
+    const verdicts = items.map((item) => item.message!.verdict);
+    expect(verdicts.some((v) => v)).toBe(true);
+    expect(verdicts.some((v) => !v)).toBe(true);
+    // 장면 3까지는 인터뷰 기록이 비어 있다.
+    expect(seedStageScene("pyeongchang", 3, 3).state.interview).toEqual([]);
   });
 
   it("시연 장면 넣기는 읽기 전용 값과 교과를 건드리지 않고 장면 번호를 state에 남긴다", async () => {

@@ -140,7 +140,7 @@ export default function InterviewDialog({
 
         <div ref={listRef} className="min-h-24 flex-1 overflow-y-auto pr-1">
           {mine.length === 0 && !asking && (
-            <p className="text-neutral-300">궁금한 것을 물어보세요. 주민의 답이 맞는지는 카드의 자료와 견주어 판정해요.</p>
+            <p className="text-neutral-300">궁금한 것을 물어보세요. 마음에 남는 답은 &apos;부탁으로 받기&apos;로 수첩에 적고, 이상한 답은 신고해요.</p>
           )}
           <ol className="flex flex-col gap-4">
             {mine.map((m) =>

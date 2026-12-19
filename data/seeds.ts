@@ -17,16 +17,28 @@ export type SeedRequest = {
   reason: string;
 };
 
+// 시연 기술 장면 4(주민 말 점검)에 쓰는 인터뷰 기록. 답 글은 residents.json의 고정 답과 같다.
+// requests는 이 답에서 받은 부탁의 순서(0부터). verdict가 없으면 학생이 직접 고른다.
+export type SeedInterview = {
+  residentId: string;
+  question: string;
+  answer: string;
+  requests: number[];
+  verdict?: { kind: "correct" | "wrong" | "unsure"; basis: string };
+};
+
 export type Seed = {
   problems: SeedProblem[];
   problemList: string;
   landuse: SeedRange[];
   landuseReason: string;
   requests: SeedRequest[];
+  interview: SeedInterview[];
   facilities: { type: FacilityId; cells: [number, number][] }[];
 };
 
 type JsonSeed = (typeof seedsJson.seeds)["gimpo"];
+type JsonInterview = Omit<SeedInterview, "residentId" | "verdict"> & { resident: string; verdict?: { kind: string; basis: string } };
 
 const LANDUSE_BY_NAME: Record<string, LanduseKind> = { 보전: "cons", 주거: "res", 산업: "ind", 문제: "prob", 상업: "com", 녹지: "green" };
 const RELATION_BY_NAME = { in: "within", out: "beyond" } as const;
@@ -56,6 +68,11 @@ function toSeed(terrainId: TerrainId, json: JsonSeed): Seed {
       relation: RELATION_BY_NAME[r.relation as "in" | "out"],
       distance: r.cells,
       reason: r.reason,
+    })),
+    interview: ((json as { interview?: JsonInterview[] }).interview ?? []).map(({ resident, verdict, ...rest }) => ({
+      ...rest,
+      residentId: idOf(resident),
+      ...(verdict ? { verdict: verdict as SeedInterview["verdict"] } : {}),
     })),
     facilities: json.facilities.map((f) => ({ type: f.facility as FacilityId, cells: f.cells as [number, number][] })),
   };
