@@ -11,6 +11,8 @@ import type { HeightField } from "@/lib/model3d";
 type Props = {
   hf: HeightField;
   blocked: ReadonlySet<string>;
+  // 물 위 다리 칸처럼 땅 종류와 상관없이 걸을 수 있는 칸
+  open?: ReadonlySet<string>;
   count: number;
   ground: (wx: number, wz: number) => number;
 };
@@ -31,7 +33,7 @@ function seeded(seed: number) {
   };
 }
 
-export default function Walkers({ hf, blocked, count, ground }: Props) {
+export default function Walkers({ hf, blocked, open, count, ground }: Props) {
   const legs = useRef<THREE.InstancedMesh>(null);
   const body = useRef<THREE.InstancedMesh>(null);
   const head = useRef<THREE.InstancedMesh>(null);
@@ -45,7 +47,7 @@ export default function Walkers({ hf, blocked, count, ground }: Props) {
     return () => mq.removeEventListener("change", on);
   }, []);
 
-  const walkable = useMemo(() => buildWalkable(hf.kinds, hf.cleared, blocked), [hf, blocked]);
+  const walkable = useMemo(() => buildWalkable(hf.kinds, hf.cleared, blocked, open), [hf, blocked, open]);
   const n = Math.max(0, Math.floor(count));
   const walkers = useMemo<Walker[]>(() => spawnWalkers(n, walkable, hf.w, hf.h, seeded(7919)), [n, walkable, hf.w, hf.h]);
   const rand = useMemo(() => seeded(104729), []);

@@ -38,4 +38,10 @@ describe("walkers", () => {
     );
     expect([...blocked].sort()).toEqual(["0,1", "3,0", "4,0"]);
   });
+
+  it("물 위 다리 칸(open)은 걸을 수 있어 행인이 강을 건넌다", () => {
+    const kinds = ["PRP"].map((r) => r.split(""));
+    expect(buildWalkable(kinds, undefined, new Set())[0][1]).toBe(false);
+    expect(buildWalkable(kinds, undefined, walkerBlockedCells([{ type: "bridge", x: 1, y: 0 }], []), new Set(["1,0"]))[0]).toEqual([true, true, true]);
+  });
 });

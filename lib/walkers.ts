@@ -10,8 +10,8 @@ export function walkerCountFor(buildingCount: number, zoneCellCount = 0): number
   return Math.min(WALKER_MAX, n);
 }
 
-// 사람이 걸어 다니는 시설(길, 정류장, 공원). 이 칸은 막지 않아 행인이 도로와 공원을 따라 걷는다.
-export const WALKABLE_FACILITIES: ReadonlySet<string> = new Set(["road", "walkway", "bike_path", "bus_stop", "park", "playground", "shared_garden"]);
+// 사람이 걸어 다니는 시설(길, 다리, 정류장, 공원). 이 칸은 막지 않아 행인이 도로와 공원을 따라 걷는다.
+export const WALKABLE_FACILITIES: ReadonlySet<string> = new Set(["road", "bridge", "walkway", "bike_path", "bus_stop", "park", "playground", "shared_garden"]);
 
 // 행인이 들어가지 않는 칸: 걸을 수 있는 시설이 아닌 건물 칸과 주민 집 칸.
 export function walkerBlockedCells(facilities: readonly { type: string; x: number; y: number }[], homes: readonly { x: number; y: number }[]): Set<string> {
@@ -25,9 +25,10 @@ type Kinds = readonly (readonly string[])[];
 type Flags = readonly (readonly boolean[])[] | undefined;
 
 // 평지와 모래사장(또는 3단계에서 정리한 칸)만 걷는다. 물, 숲, 산, 갯벌, 건물 칸은 피한다.
-export function buildWalkable(kinds: Kinds, cleared: Flags, blocked: ReadonlySet<string>): boolean[][] {
+// open은 땅 종류와 상관없이 걷는 칸(물 위 다리 칸).
+export function buildWalkable(kinds: Kinds, cleared: Flags, blocked: ReadonlySet<string>, open: ReadonlySet<string> = new Set()): boolean[][] {
   return kinds.map((row, y) =>
-    Array.from(row, (k, x) => (k === "P" || k === "S" || !!cleared?.[y]?.[x]) && !blocked.has(cellKey(x, y))),
+    Array.from(row, (k, x) => open.has(cellKey(x, y)) || ((k === "P" || k === "S" || !!cleared?.[y]?.[x]) && !blocked.has(cellKey(x, y)))),
   );
 }
 

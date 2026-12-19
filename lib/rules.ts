@@ -105,7 +105,7 @@ export type PlaceCheck =
   | { ok: true }
   | { ok: false; reason: "outside" | "water" | "home" | "occupied"; message: string };
 
-// 막는 것: 물 위(R은 다리만, W는 선착장만, L은 아무것도), 주민 집 칸, 이미 시설이 있는 칸.
+// 막는 것: 물 위(R은 다리만, W는 다리와 선착장만, L은 아무것도), 주민 집 칸, 이미 시설이 있는 칸.
 // ignoreId는 옮기는 중인 시설의 id. 그 시설이 있던 칸은 빈 칸으로 본다.
 export function canPlace(
   input: Pick<RuleInput, "grid" | "facilities" | "residents">,
@@ -116,7 +116,7 @@ export function canPlace(
 ): PlaceCheck {
   if (!inMap(input.grid, x, y)) return { ok: false, reason: "outside", message: "지도 밖이에요" };
   const kind = input.grid[y][x];
-  if (kind === "L" || (kind === "R" && type !== "bridge") || (kind === "W" && type !== "dock")) {
+  if (kind === "L" || (kind === "R" && type !== "bridge") || (kind === "W" && type !== "bridge" && type !== "dock")) {
     return { ok: false, reason: "water", message: "여기는 물이에요" };
   }
   if (input.residents.some((r) => r.home.x === x && r.home.y === y)) {

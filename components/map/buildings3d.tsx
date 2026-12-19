@@ -201,6 +201,50 @@ function buildFlat(shape: FlatKind): THREE.BufferGeometry {
 
 const flatCache = new Map<FlatKind, THREE.BufferGeometry>();
 
+// 물 위 다리 한 칸. x 방향으로 건너는 모양이고(z 방향은 돌려서 쓴다), 이웃 칸과 상판·난간이 이어진다.
+// 가운데 교각은 물 바닥까지 내려가고, 땅에 닿는 끝에는 교대(받침 벽)를 둔다.
+function buildBridge(startEnd: boolean, endEnd: boolean): THREE.BufferGeometry {
+  const b = new GeoBuilder();
+  const concrete = "#cfc8b6";
+  const darkConcrete = "#a39b88";
+  b.box([1.0, 0.08, 0.84], [0, 0, 0], concrete);
+  b.box([1.0, 0.012, 0.64], [0, 0.044, 0], "#4f4f54");
+  for (const x of [-0.25, 0.25]) b.box([0.2, 0.004, 0.04], [x, 0.052, 0], "#f2eddc");
+  b.box([1.0, 0.07, 0.56], [0, -0.075, 0], darkConcrete);
+  for (const z of [-0.39, 0.39]) {
+    b.box([1.0, 0.06, 0.06], [0, 0.07, z], concrete);
+    for (const x of [-0.25, 0.25]) b.box([0.04, 0.18, 0.04], [x, 0.16, z], "#e9e4d6");
+    b.box([1.0, 0.035, 0.05], [0, 0.25, z], "#d9534f");
+    b.box([1.0, 0.02, 0.025], [0, 0.17, z], "#e9e4d6");
+  }
+  b.box([0.16, 0.07, 0.8], [0, -0.14, 0], darkConcrete);
+  for (const z of [-0.24, 0.24]) b.shape(new THREE.CylinderGeometry(0.065, 0.08, 1.0, 10), [0, -0.66, z], concrete);
+  if (startEnd) b.box([0.1, 0.8, 0.84], [-0.46, -0.44, 0], darkConcrete);
+  if (endEnd) b.box([0.1, 0.8, 0.84], [0.46, -0.44, 0], darkConcrete);
+  return b.build();
+}
+
+const bridgeCache = new Map<string, THREE.BufferGeometry>();
+
+export function BridgeDeck({ axis, ends }: { axis: "x" | "z"; ends: [boolean, boolean] }) {
+  // z 방향(남북)은 y축으로 -90도 돌린다: 모양의 -x 끝이 -z(북) 끝이 된다.
+  const key = `${ends[0] ? 1 : 0}${ends[1] ? 1 : 0}`;
+  const geometry = useMemo(() => {
+    let g = bridgeCache.get(key);
+    if (!g) {
+      g = buildBridge(ends[0], ends[1]);
+      bridgeCache.set(key, g);
+    }
+    return g;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key]);
+  return (
+    <mesh geometry={geometry} rotation={[0, axis === "z" ? -Math.PI / 2 : 0, 0]} castShadow receiveShadow>
+      <meshLambertMaterial vertexColors />
+    </mesh>
+  );
+}
+
 function WindTurbineBlades() {
   const blades = useRef<THREE.Group>(null);
   const bladeGeo = useMemo(() => new THREE.BoxGeometry(0.06, 0.6, 0.02), []);

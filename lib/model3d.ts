@@ -533,6 +533,122 @@ export function buildWaterMesh(hf: HeightField): (MeshArrays & { count: number }
   return { positions, colors, indices: Uint32Array.from(indices), count: nx * nz };
 }
 
+// ---------- 다리 ----------
+
+// 물 칸에 놓인 길 시설은 물에 잠긴 땅 블록이 아니라 물 위에 뜬 다리 상판으로 그린다.
+export const WATER_PATH_TYPES: ReadonlySet<string> = new Set(["bridge", "road", "walkway", "bike_path"]);
+// 상판 윗면은 다리 칸의 y + BRIDGE_SURFACE. 땅 위 도로(짙은 회색 판)의 윗면과 같은 값이다.
+export const BRIDGE_SURFACE = 0.04;
+// 물결(WATER_LEVEL ± 0.03)보다 늘 위에 보이는 가장 낮은 상판 높이와, 산 옆에서도 너무 솟지 않게 하는 가장 높은 높이.
+export const BRIDGE_DECK_MIN = WATER_LEVEL + 0.18;
+const BRIDGE_DECK_MAX = 0.7;
+
+// axis: 사람이 건너는 방향(x는 동서, z는 남북). ends: [음의 쪽, 양의 쪽] 끝이 땅에 닿으면 참(교대를 그린다).
+export type BridgeSpan = { y: number; axis: "x" | "z"; ends: [boolean, boolean] };
+
+// 이어진 물 위 다리 칸을 한 덩어리로 보고, 덩어리마다 높이와 방향을 하나로 정한다. 그래야 상판이 끊기지 않는다.
+// 높이는 다리 끝이 닿는 땅 칸의 높이(그 칸의 도로 윗면과 같다)에 맞춘다.
+export function bridgeLayout(hf: HeightField, facilities: readonly { type: string; x: number; y: number }[]): Map<string, BridgeSpan> {
+  const out = new Map<string, BridgeSpan>();
+  const key = (x: number, y: number) => `${x},${y}`;
+  const isWater = (x: number, y: number) => {
+    const k = hf.kinds[y]?.[x];
+    return k !== undefined && isWaterKind(k);
+  };
+  const isLand = (x: number, y: number) => {
+    const k = hf.kinds[y]?.[x];
+    return k !== undefined && !isWaterKind(k);
+  };
+  const deck = new Set<string>();
+  const pathOnLand = new Set<string>();
+  for (const f of facilities) {
+    if (!WATER_PATH_TYPES.has(f.type)) continue;
+    if (isWater(f.x, f.y)) deck.add(key(f.x, f.y));
+    else pathOnLand.add(key(f.x, f.y));
+  }
+  const seen = new Set<string>();
+  for (const start of deck) {
+    if (seen.has(start)) continue;
+    const cells: [number, number][] = [];
+    const stack = [start];
+    seen.add(start);
+    while (stack.length) {
+      const [x, y] = stack.pop()!.split(",").map(Number);
+      cells.push([x, y]);
+      for (const [dx, dy] of [
+        [1, 0],
+        [-1, 0],
+        [0, 1],
+        [0, -1],
+      ]) {
+        const k = key(x + dx, y + dy);
+        if (deck.has(k) && !seen.has(k)) {
+          seen.add(k);
+          stack.push(k);
+        }
+      }
+    }
+    // 방향: 덩어리가 길게 뻗은 쪽. 한 칸짜리처럼 정할 수 없으면 땅(길이 있으면 더 크게)이 닿는 쪽.
+    const xs = cells.map((c) => c[0]);
+    const ys = cells.map((c) => c[1]);
+    const spanX = Math.max(...xs) - Math.min(...xs);
+    const spanZ = Math.max(...ys) - Math.min(...ys);
+    const landScore = (dx: number, dy: number) =>
+      cells.reduce((s, [x, y]) => {
+        let n = 0;
+        for (const sgn of [1, -1]) {
+          const nx = x + dx * sgn;
+          const ny = y + dy * sgn;
+          if (isLand(nx, ny)) n += pathOnLand.has(key(nx, ny)) ? 2 : 1;
+        }
+        return s + n;
+      }, 0);
+    const axis: "x" | "z" =
+      spanX !== spanZ ? (spanX > spanZ ? "x" : "z") : landScore(0, 1) > landScore(1, 0) ? "z" : "x";
+    const [dx, dy] = axis === "x" ? [1, 0] : [0, 1];
+    let top = -Infinity;
+    for (const [x, y] of cells) {
+      for (const sgn of [1, -1]) {
+        const nx = x + dx * sgn;
+        const ny = y + dy * sgn;
+        if (isLand(nx, ny)) top = Math.max(top, cellTop(hf, nx, ny));
+      }
+    }
+    const y = Math.min(BRIDGE_DECK_MAX, Math.max(BRIDGE_DECK_MIN, top));
+    for (const [x, cy] of cells) {
+      out.set(key(x, cy), { y, axis, ends: [isLand(x - dx, cy - dy), isLand(x + dx, cy + dy)] });
+    }
+  }
+  return out;
+}
+
+// 행인이 밟는 높이: 다리 칸에서는 상판 윗면, 다리와 이어진 땅 칸의 끝자락에서는 상판으로 올라가는 비탈.
+export function groundWithBridges(hf: HeightField, bridges: ReadonlyMap<string, BridgeSpan>): (wx: number, wz: number) => number {
+  if (bridges.size === 0) return (wx, wz) => heightAt(hf, wx, wz);
+  return (wx, wz) => {
+    const gx = wx + hf.w / 2;
+    const gz = wz + hf.h / 2;
+    const cx = Math.floor(gx);
+    const cy = Math.floor(gz);
+    const here = bridges.get(`${cx},${cy}`);
+    if (here) return here.y + BRIDGE_SURFACE;
+    let g = heightAt(hf, wx, wz);
+    for (const [dx, dy] of [
+      [1, 0],
+      [-1, 0],
+      [0, 1],
+      [0, -1],
+    ]) {
+      const b = bridges.get(`${cx + dx},${cy + dy}`);
+      if (!b || (b.axis === "x") !== (dx !== 0)) continue;
+      // 이웃 다리 칸과 맞닿은 변까지의 거리(0~1)
+      const d = dx === 1 ? cx + 1 - gx : dx === -1 ? gx - cx : dy === 1 ? cy + 1 - gz : gz - cy;
+      g = Math.max(g, b.y + BRIDGE_SURFACE - d * 0.6);
+    }
+    return g;
+  };
+}
+
 // ---------- 나무, 풀, 꽃, 밭 ----------
 
 export type Scatter = { x: number; y: number; z: number; scale: number; rot: number; tint: number };

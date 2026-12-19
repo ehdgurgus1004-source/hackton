@@ -3,15 +3,21 @@ import { FACILITIES } from "@/data/facilities";
 import extra from "@/data/prepared/facilities-extra.json";
 import { CELL_KIND_ORDER, type CellKind } from "@/lib/map";
 import {
+  BRIDGE_DECK_MIN,
+  BRIDGE_SURFACE,
   DEFAULT_BUILDING,
+  WATER_LEVEL,
+  bridgeLayout,
   buildHeightField,
   buildTerrainMesh,
   buildWaterMesh,
   cameraPosition,
+  cellTop,
   clampTargetTo,
   distanceLimits,
   facilityModel,
   gridSize,
+  groundWithBridges,
   heightAt,
   scatterDecor,
   terrainShape,
@@ -148,5 +154,50 @@ describe("3D 모양 자료", () => {
       expect(t.color, k).toMatch(/^#[0-9a-f]{6}$/);
     }
     expect(terrainShape("M").height).toBe(1.6);
+  });
+});
+
+describe("물 위 다리", () => {
+  // 가운데 세로 강(x=4)과 오른쪽 바다(x>=7, 가로로 두 칸 다리)
+  const grid: CellKind[][] = Array.from({ length: 6 }, () =>
+    Array.from({ length: 10 }, (_, x): CellKind => (x === 4 ? "R" : x === 7 || x === 8 ? "W" : "P")),
+  );
+  const hf = buildHeightField(grid);
+  const facilities = [
+    { type: "road", x: 3, y: 2 },
+    { type: "bridge", x: 4, y: 2 },
+    { type: "road", x: 5, y: 2 },
+    { type: "bridge", x: 7, y: 3 },
+    { type: "bridge", x: 8, y: 3 },
+    { type: "house", x: 1, y: 1 },
+  ];
+  const layout = bridgeLayout(hf, facilities);
+
+  it("물 칸의 다리는 물결보다 위에 뜨고, 이어진 땅 칸 도로와 높이가 같다", () => {
+    const river = layout.get("4,2")!;
+    expect(river.axis).toBe("x");
+    expect(river.ends).toEqual([true, true]);
+    expect(river.y).toBeGreaterThanOrEqual(BRIDGE_DECK_MIN);
+    expect(river.y).toBeGreaterThan(WATER_LEVEL + 0.1);
+    expect(river.y).toBeCloseTo(Math.max(cellTop(hf, 3, 2), cellTop(hf, 5, 2)), 5);
+    expect(layout.has("3,2")).toBe(false);
+    expect(layout.has("1,1")).toBe(false);
+  });
+
+  it("바다 위 두 칸 다리는 한 덩어리라 높이와 방향이 같다", () => {
+    const a = layout.get("7,3")!;
+    const b = layout.get("8,3")!;
+    expect(a.y).toBe(b.y);
+    expect(a.axis).toBe("x");
+    expect(a.ends).toEqual([true, false]);
+    expect(b.ends).toEqual([false, true]);
+  });
+
+  it("행인은 다리 위에서 상판을 밟고, 다리 앞 땅에서는 비탈로 올라간다", () => {
+    const ground = groundWithBridges(hf, layout);
+    const [cx, cz] = [4 - 5 + 0.5, 2 - 3 + 0.5];
+    expect(ground(cx, cz)).toBeCloseTo(layout.get("4,2")!.y + BRIDGE_SURFACE, 5);
+    expect(ground(cx - 0.51, cz)).toBeGreaterThan(heightAt(hf, cx - 0.51, cz));
+    expect(groundWithBridges(hf, new Map())(cx, cz)).toBe(heightAt(hf, cx, cz));
   });
 });

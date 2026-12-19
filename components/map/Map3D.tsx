@@ -13,7 +13,9 @@ import type { Resident } from "@/data/residents";
 import type { TerrainId } from "@/data/terrains";
 import { LANDUSE_KINDS, getTerrainGrid } from "@/lib/map";
 import {
+  BRIDGE_SURFACE,
   VILLAGER_HEIGHT,
+  bridgeLayout,
   buildHeightField,
   cameraPosition,
   cellCenterOf,
@@ -21,15 +23,17 @@ import {
   clampTargetTo,
   distanceLimits,
   facilityModel,
+  groundWithBridges,
   heightAt,
   mapScale,
   scatterDecor,
+  type BridgeSpan,
   type CameraView,
 } from "@/lib/model3d";
 import { MAX_POLAR_ANGLE, clampCameraY, isTap, type PointerSample } from "@/lib/mapEdit";
 import { cellKey, type Cell, type Landuse, type PlacedFacility, type TerrainEdits } from "@/lib/rules";
 import { registerCellResolver } from "@/components/map/cellPick";
-import { Building, FlatFacility, facilityTop } from "@/components/map/buildings3d";
+import { BridgeDeck, Building, FlatFacility, facilityTop } from "@/components/map/buildings3d";
 import { Clouds, DecorLayer, SKY_HORIZON, Sky, Terrain, Water } from "@/components/map/terrain3d";
 import Walkers from "@/components/map/walkers3d";
 import { walkerBlockedCells, walkerCountFor } from "@/lib/walkers";
@@ -139,16 +143,25 @@ function FacilityOnMap({
   center,
   ground,
   selected,
+  bridge,
 }: {
   facility: PlacedFacility;
   center: [number, number];
   ground: number;
   selected: boolean;
+  bridge?: BridgeSpan;
 }) {
   const model = facilityModel(facility.type);
+  const y = bridge ? bridge.y : ground;
   return (
-    <group position={[center[0], ground + (selected ? 0.12 : 0), center[1]]} userData={{ cell: [facility.x, facility.y] }}>
-      {model.kind === "building" ? <Building model={model} /> : <FlatFacility shape={model.shape} />}
+    <group position={[center[0], y + (selected ? 0.12 : 0), center[1]]} userData={{ cell: [facility.x, facility.y] }}>
+      {bridge ? (
+        <BridgeDeck axis={bridge.axis} ends={bridge.ends} />
+      ) : model.kind === "building" ? (
+        <Building model={model} />
+      ) : (
+        <FlatFacility shape={model.shape} />
+      )}
     </group>
   );
 }
@@ -422,16 +435,29 @@ export default function Map3D({
   const pickRef = useRef<THREE.Group>(null);
 
   const centerOf = (x: number, y: number) => cellCenterOf(x, y, w, h);
-  const topAt = (x: number, y: number) => (hf.kinds[y]?.[x] === undefined ? 0 : cellTop(hf, x, y));
+  // 물 위 다리 칸: 상판 높이와 방향. 표시판과 테두리도 상판 위에 그린다.
+  const bridges = useMemo(() => bridgeLayout(hf, facilities), [hf, facilities]);
+  const topAt = (x: number, y: number) => {
+    if (hf.kinds[y]?.[x] === undefined) return 0;
+    const b = bridges.get(cellKey(x, y));
+    return b ? Math.max(cellTop(hf, x, y), b.y + BRIDGE_SURFACE) : cellTop(hf, x, y);
+  };
   const inMap = (c: { x: number; y: number }) => hf.kinds[c.y]?.[c.x] !== undefined;
   const facilityCells = new Set(facilities.map((f) => cellKey(f.x, f.y)));
   const residentGround = (r: Resident) => topAt(r.home.x, r.home.y) + (facilityCells.has(cellKey(r.home.x, r.home.y)) ? 0.05 : 0);
   const selectedFacility = selectedFacilityId ? facilities.find((f) => f.id === selectedFacilityId) : undefined;
   const groundAtWorld = useMemo(() => (wx: number, wz: number) => heightAt(hf, wx, wz), [hf]);
+  // 행인은 다리 위를 건넌다: 다리 칸은 걸을 수 있고, 밟는 높이는 상판 윗면이다.
+  const walkerGround = useMemo(() => groundWithBridges(hf, bridges), [hf, bridges]);
+  const bridgeCellsKey = [...bridges.keys()].join("|");
+  const bridgeCells = useMemo(() => new Set(bridgeCellsKey ? bridgeCellsKey.split("|") : []), [bridgeCellsKey]);
 
   const labelRefs = useRef<(HTMLSpanElement | null)[]>([]);
   const labels = useMemo<Label[]>(() => {
-    const top = (x: number, y: number) => cellTop(hf, x, y);
+    const top = (x: number, y: number) => {
+      const b = bridges.get(cellKey(x, y));
+      return b ? Math.max(cellTop(hf, x, y), b.y + BRIDGE_SURFACE) : cellTop(hf, x, y);
+    };
     const at = (x: number, y: number) => cellCenterOf(x, y, w, h);
     // 길(도로·다리·산책로·자전거 길)은 이름표를 달지 않는다. 큰 도시에서 글자가 겹치고 화면이 느려진다.
     const out: Label[] = facilities.filter((f) => !UNLABELED.has(f.type)).map((f) => {
@@ -471,7 +497,7 @@ export default function Map3D({
       });
     }
     return out;
-  }, [facilities, residents, residentsWithQuestion, stickers, villagers, hf, w, h]);
+  }, [facilities, residents, residentsWithQuestion, stickers, villagers, hf, bridges, w, h]);
   // 이름표를 끄면 건물과 사람 이름만 숨긴다. 붙임 쪽지와 "물어볼 것이 있어요" 알림은 그대로 둔다.
   const shownLabels = useMemo(
     () => (showNames ? labels : labels.filter((l) => l.tone === "sticker" || l.tone === "alert")),
@@ -534,6 +560,7 @@ export default function Map3D({
               center={centerOf(f.x, f.y)}
               ground={topAt(f.x, f.y)}
               selected={f.id === selectedFacilityId}
+              bridge={bridges.get(cellKey(f.x, f.y))}
             />
           ))}
 
@@ -546,7 +573,7 @@ export default function Map3D({
           ))}
         </group>
 
-        <Walkers hf={hf} blocked={walkerBlocked} count={walkers} ground={groundAtWorld} />
+        <Walkers hf={hf} blocked={walkerBlocked} open={bridgeCells} count={walkers} ground={walkerGround} />
 
         <Water hf={hf} />
         <DecorLayer decor={decor} />

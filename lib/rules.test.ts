@@ -68,9 +68,11 @@ describe("canPlace (막는 것)", () => {
     expect(canPlace(base, "house", 1, 1)).toMatchObject({ ok: false, reason: "water", message: "여기는 물이에요" });
     expect(canPlace(base, "bridge", 1, 1).ok).toBe(true);
   });
-  it("바다에는 선착장만", () => {
-    expect(canPlace(base, "bridge", 2, 2).ok).toBe(false);
+  it("바다에는 다리와 선착장만", () => {
+    expect(canPlace(base, "bridge", 2, 2).ok).toBe(true);
     expect(canPlace(base, "dock", 2, 2).ok).toBe(true);
+    expect(canPlace(base, "road", 2, 2)).toMatchObject({ ok: false, reason: "water" });
+    expect(canPlace(base, "house", 2, 2)).toMatchObject({ ok: false, reason: "water" });
   });
   it("석호에는 아무것도", () => {
     expect(canPlace(base, "bridge", 3, 3).ok).toBe(false);
