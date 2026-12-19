@@ -238,7 +238,6 @@ export default function PortfolioView({ teacherGroupId }: { teacherGroupId?: str
         map={<FlatMap compact terrainId={data.terrainId} landuse={s2.state.landuse} residents={residents} />}
       >
         <RequestsSection rows={rows2Plan} />
-        <VerdictSection summary={verdictSummary(s2.state.interview)} />
       </Step>
 
       <Step
@@ -271,6 +270,7 @@ export default function PortfolioView({ teacherGroupId }: { teacherGroupId?: str
       >
         <FacilitiesSection facilities={s3.facilities} />
         <RequestsSection rows={rows3} withEvidence />
+        <VerdictSection summary={verdictSummary(s3.state.interview)} />
         <EvaluationSection evaluation={s3.state.evaluation} />
       </Step>
 

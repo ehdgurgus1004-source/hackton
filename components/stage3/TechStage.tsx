@@ -10,6 +10,7 @@ import MapWorkspace from "@/components/map/MapWorkspace";
 import { DragGhost, PlacementBar, usePlacement } from "@/components/map/usePlacement";
 import { getResidents, RESIDENT_BY_ID } from "@/data/residents";
 import { evaluationFacts, EVALUATION_MISSING_MESSAGE, isEvaluationComplete, normalizeEvaluation } from "@/lib/evaluation";
+import { updateInterviewMessage } from "@/lib/finalCheck";
 import { getTerrainGrid, LANDUSE_KINDS, LANDUSE_ORDER } from "@/lib/map";
 import { issueCells } from "@/lib/mapEdit";
 import type { PlacedFacility, RuleInput } from "@/lib/rules";
@@ -239,6 +240,9 @@ export default function TechStage({ login, aiResidentIds }: { login: StudentLogi
         facts={facts}
         onEvaluation={(key, text) =>
           writeGroupState(login, { ...state, evaluation: { ...normalizeEvaluation(state.evaluation), [key]: text } })
+        }
+        onVerdict={(id, kind, basis) =>
+          writeGroupState(login, { ...state, interview: updateInterviewMessage(state.interview, id, { verdict: { kind, basis } }) })
         }
         onBack={() => {
           setReviewAt(null);

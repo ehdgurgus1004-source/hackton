@@ -152,7 +152,7 @@ export function RequestsSection({ rows, withEvidence }: { rows: RequestRow[]; wi
 export function VerdictSection({ summary }: { summary: VerdictSummary }) {
   const { counts, items } = summary;
   return (
-    <Block title="판정 기록">
+    <Block title="주민 말 점검">
       <p className="text-sm">
         맞음 {counts.correct}개 · 틀림 {counts.wrong}개 · 확인 필요 {counts.unsure}개
       </p>

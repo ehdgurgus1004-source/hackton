@@ -27,6 +27,8 @@ export type NotebookRequest = {
   relation: RequestRelation;
   distance: number;
   reason: string;
+  // 이 부탁을 받은 주민 답(InterviewMessage.id). 최종 점검에서 그 답을 다시 본다.
+  sourceMessageId?: string;
 };
 export type ResidentHome = { id: string; home: Cell };
 

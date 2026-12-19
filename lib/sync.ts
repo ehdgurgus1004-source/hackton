@@ -4,6 +4,7 @@ import type { TerrainId } from "@/data/terrains";
 import { getResidents } from "@/data/residents";
 import { getTerrainGrid, type MapSize } from "@/lib/map";
 import { applyTerrainEdits, canPlace, type PlacedFacility, type TerrainEdits } from "@/lib/rules";
+import { isVerdictOnlyChange } from "@/lib/finalCheck";
 import { parseCentralProblem } from "@/lib/survey";
 import { parseSurveyTalks } from "@/lib/surveyTalk";
 import { validateTerrainEdits } from "@/lib/terrainEdit";
@@ -47,12 +48,15 @@ export function canWriteStage(openStage: number, stage: number): boolean {
 export function splitStatePatch(
   patch: Record<string, unknown>,
   openStage: number,
+  stored?: Record<string, unknown>,
 ): { allowed: Record<string, unknown>; rejected: string[] } {
   const allowed: Record<string, unknown> = {};
   const rejected: string[] = [];
   for (const [key, value] of Object.entries(patch)) {
     const stage = STATE_KEY_STAGE[key];
     if (stage !== undefined && canWriteStage(openStage, stage)) allowed[key] = value;
+    // 최종 점검(3단계)에서는 주민 답의 판정만 고칠 수 있다.
+    else if (key === "interview" && openStage === 3 && isVerdictOnlyChange(stored?.interview, value)) allowed[key] = value;
     else rejected.push(key);
   }
   return { allowed, rejected };

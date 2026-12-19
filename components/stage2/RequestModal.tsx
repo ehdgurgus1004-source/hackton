@@ -14,7 +14,7 @@ type Props = {
 
 const DISTANCES = [1, 2, 3, 4, 5, 6];
 
-// 판정에서 맞음을 고른 답을 부탁 한 줄로 옮긴다. 칸은 모두 비어 있고 모둠이 채운다(AI는 채우지 않는다).
+// 주민의 답을 부탁 한 줄로 옮긴다. 칸은 모두 비어 있고 모둠이 채운다(AI는 채우지 않는다).
 export default function RequestModal({ residentId, residentName, quote, onSave, onCancel }: Props) {
   const [facilityId, setFacilityId] = useState<FacilityId | "">("");
   const [relation, setRelation] = useState<NotebookRequest["relation"] | "">("");

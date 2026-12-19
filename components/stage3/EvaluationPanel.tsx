@@ -1,7 +1,8 @@
 "use client";
 
+import ResidentCheck from "@/components/stage3/ResidentCheck";
 import { EVALUATION_MAX_LENGTH, normalizeEvaluation, type Evaluation, type EvaluationFacts } from "@/lib/evaluation";
-import type { GroupState } from "@/lib/store";
+import type { GroupState, Verdict } from "@/lib/store";
 
 const CRITERIA: { key: Exclude<keyof Evaluation, "improvement">; title: string; ask: string }[] = [
   { key: "needs", title: "사용자 요구", ask: "주민의 부탁을 생각하며 우리 마을을 한 줄로 평가해 보세요." },
@@ -53,18 +54,20 @@ type Props = {
   state: GroupState;
   facts: EvaluationFacts;
   onEvaluation: (key: keyof Evaluation, text: string) => void;
+  onVerdict: (messageId: string, kind: Verdict, basis: string) => void;
   onBack: () => void;
 };
 
-// 3단계의 따로 떨어진 화면: 완성한 도시를 세 기준으로 평가하고 개선한 점을 적는다.
-export default function EvaluationPanel({ state, facts, onEvaluation, onBack }: Props) {
+// 3단계의 따로 떨어진 화면(최종 점검): 주민 말을 점검하고, 완성한 도시를 세 기준으로 평가하고 개선한 점을 적는다.
+export default function EvaluationPanel({ state, facts, onEvaluation, onVerdict, onBack }: Props) {
   const evaluation = normalizeEvaluation(state.evaluation);
   return (
     <section aria-labelledby="evaluation-title" className="mx-auto flex w-full max-w-3xl flex-col gap-3 border-2 border-neutral-800 p-4">
       <h2 id="evaluation-title" className="text-xl font-bold">
         세 기준으로 평가하고 개선하기
       </h2>
-      <p className="text-sm text-neutral-700">완성한 도시를 세 기준으로 살펴보고, 고친 점을 한 줄 적어요. 다 쓰면 도시 화면으로 돌아가 제출해요.</p>
+      <p className="text-sm text-neutral-700">주민의 말을 점검하고, 완성한 도시를 세 기준으로 살펴본 뒤 고친 점을 한 줄 적어요. 다 쓰면 도시 화면으로 돌아가 제출해요.</p>
+      <ResidentCheck state={state} onVerdict={onVerdict} />
       {CRITERIA.map((c) => (
         <div key={c.key} className="flex flex-col gap-1 border-b border-neutral-200 pb-2">
           <h3 className="font-bold">{c.title}</h3>

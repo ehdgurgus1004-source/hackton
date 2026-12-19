@@ -24,7 +24,7 @@ export async function PUT(request: Request) {
   if (!patch || typeof patch !== "object" || Array.isArray(patch)) return jsonError(400, "저장할 내용이 없어요.");
   if (group.read_only) return jsonError(403, "이 모둠은 읽기만 할 수 있어요.");
 
-  const { allowed, rejected } = splitStatePatch(patch as Record<string, unknown>, group.open_stage);
+  const { allowed, rejected } = splitStatePatch(patch as Record<string, unknown>, group.open_stage, group.state);
   if (rejected.length > 0) {
     return jsonError(403, "선생님이 아직 열지 않은 단계예요.", { rejected, openStage: group.open_stage });
   }

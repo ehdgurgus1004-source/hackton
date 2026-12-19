@@ -43,6 +43,17 @@ describe("단계 검사", () => {
   it("아무 단계도 안 열렸으면 전부 거부한다", () => {
     expect(Object.keys(splitStatePatch({ landuse: {} }, 0).allowed)).toEqual([]);
   });
+
+  it("3단계 최종 점검에서는 interview의 판정만 고칠 수 있다", () => {
+    const stored = { interview: [{ id: "a1", residentId: "park-sunja", role: "resident", text: "답", fallback: false, createdAt: "t" }] };
+    const judged = [{ ...stored.interview[0], verdict: { kind: "wrong", basis: "카드 수치와 다르다" } }];
+    expect(splitStatePatch({ interview: judged }, 3, stored).allowed).toEqual({ interview: judged });
+    const edited = [{ ...judged[0], text: "고친 답" }];
+    expect(splitStatePatch({ interview: edited }, 3, stored).rejected).toEqual(["interview"]);
+    expect(splitStatePatch({ interview: [...judged, judged[0]] }, 3, stored).rejected).toEqual(["interview"]);
+    const noBasis = [{ ...stored.interview[0], verdict: { kind: "correct", basis: " " } }];
+    expect(splitStatePatch({ interview: noBasis }, 3, stored).rejected).toEqual(["interview"]);
+  });
 });
 
 describe("주민 조사 중 state 검사", () => {

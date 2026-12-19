@@ -4,7 +4,6 @@ import { useCallback, useMemo, useState, useSyncExternalStore } from "react";
 import InterviewDialog from "@/components/stage2/InterviewDialog";
 import ResidentPortrait from "@/components/ResidentPortrait";
 import RequestModal from "@/components/stage2/RequestModal";
-import { VERDICT_LABEL } from "@/components/stage2/ResidentAnswer";
 import MapWorkspace from "@/components/map/MapWorkspace";
 import {
   DragGhost,
@@ -21,6 +20,7 @@ import {
 } from "@/data/facilities";
 import { getResidents, RESIDENT_BY_ID } from "@/data/residents";
 import { addRequest, residentsWithoutRequest } from "@/lib/interview";
+import { updateInterviewMessage } from "@/lib/finalCheck";
 import { getMapResidents } from "@/lib/survey";
 import { getTerrainGrid, LANDUSE_KINDS, LANDUSE_ORDER } from "@/lib/map";
 import { requestStatus, type PlacedFacility } from "@/lib/rules";
@@ -32,7 +32,6 @@ import {
   type GroupState,
   type InterviewMessage,
   type StudentLogin,
-  type Verdict,
 } from "@/lib/store";
 
 // 서버 컴포넌트가 넘겨주는, 학생 화면에 보여도 되는 주민 자료.
@@ -51,7 +50,7 @@ type Props = {
   interviewResidents: InterviewResidentView[];
 };
 
-// 14장 2단계(가정): 주민 인터뷰 → 판정 → 부탁으로 받기 → 수첩, 집과 공유 공간 놓기.
+// 14장 2단계(가정): 주민 인터뷰 → 부탁으로 받기 → 수첩, 집과 공유 공간 놓기. 판정은 3단계 최종 점검에서 한다.
 export default function InterviewStage({ login, interviewResidents }: Props) {
   const subscribe = useCallback((l: () => void) => subscribeGroupState(l), []);
   const getSnapshot = useCallback(() => readGroupState(login), [login]);
@@ -110,7 +109,7 @@ export default function InterviewStage({ login, interviewResidents }: Props) {
   function updateMessage(id: string, patch: Partial<InterviewMessage>) {
     writeGroupState(login, {
       ...s,
-      interview: s.interview.map((m) => (m.id === id ? { ...m, ...patch } : m)),
+      interview: updateInterviewMessage(s.interview, id, patch),
     });
   }
 
@@ -180,9 +179,6 @@ export default function InterviewStage({ login, interviewResidents }: Props) {
   const answers = s.interview.filter(
     (m) => m.role === "resident" && !m.reported,
   );
-  const counts = (["correct", "wrong", "unsure"] as Verdict[]).map(
-    (v) => [v, answers.filter((m) => m.verdict?.kind === v).length] as const,
-  );
   const requests = s.exampleNotebook ? [] : s.requests;
 
   return (
@@ -196,8 +192,8 @@ export default function InterviewStage({ login, interviewResidents }: Props) {
 
         <div className="flex flex-col gap-2">
           <p className="text-sm text-neutral-700">
-            지도에서 🧑 주민을 눌러 인터뷰하세요. 답이 맞는지는 모둠이 카드의
-            자료와 견주어 판정해요. 부탁을 들었다면 시설 판에서 집과 함께 쓰는
+            지도에서 🧑 주민을 눌러 인터뷰하세요. 마음에 남는 답은 바로
+            &apos;부탁으로 받기&apos;로 수첩에 적어요. 부탁을 들었다면 시설 판에서 집과 함께 쓰는
             공간을 골라 지도에 놓아 보세요.
           </p>
           <MapWorkspace
@@ -295,13 +291,12 @@ export default function InterviewStage({ login, interviewResidents }: Props) {
               부탁 수첩
             </h2>
             <p className="text-xs text-neutral-700">
-              판정:{" "}
-              {counts.map(([v, n]) => `${VERDICT_LABEL[v]} ${n}`).join(" · ")}
+              주민 답 {answers.length}개 · 받은 부탁 {requests.length}개
             </p>
             {requests.length === 0 ? (
               <p className="text-sm text-neutral-600">
-                아직 받은 부탁이 없어요. 맞음으로 판정한 답에서 부탁을 받을 수
-                있어요.
+                아직 받은 부탁이 없어요. 주민의 답 아래 &apos;부탁으로 받기&apos;를 눌러
+                적어요.
               </p>
             ) : (
               <ol className="flex flex-col gap-2">
@@ -389,9 +384,6 @@ export default function InterviewStage({ login, interviewResidents }: Props) {
           onAnswered={(q, a, fallback) =>
             handleAnswered(openResident.id, q, a, fallback)
           }
-          onVerdict={(id, kind, basis) =>
-            updateMessage(id, { verdict: { kind, basis } })
-          }
           onReport={(id) => updateMessage(id, { reported: true })}
           onMakeRequest={(m) => setRequestFrom(m)}
           onClose={() => setOpenId(null)}
@@ -407,7 +399,7 @@ export default function InterviewStage({ login, interviewResidents }: Props) {
           onSave={(request) => {
             writeGroupState(
               login,
-              addRequest(s, { ...request, id: newId("r") }),
+              addRequest(s, { ...request, id: newId("r"), sourceMessageId: requestFrom.id }),
             );
             setRequestFrom(null);
             setSubmitMessage(null);
