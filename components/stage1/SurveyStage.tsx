@@ -536,7 +536,8 @@ function TalkLog({ name, entries }: { name: string; entries: TalkEntry[] }) {
   );
 }
 
-// 주민 이야기를 다 들은 뒤의 대화. 선택지는 AI 없이 항상 돌고, 직접 묻기는 서버가 AI로 답한다(실패하면 비슷한 선택지 답).
+// 주민 이야기를 다 들은 뒤의 대화. 학생이 직접 묻고 서버가 AI 주민으로 답하는 것이 중심이고, 준비된 질문은 작은 예시로만 보인다.
+// 서버가 AI가 꺼졌다고 알려 주면(aiOff) 그때부터 AI 없이 도는 선택지 대화로 돌아간다.
 function TalkPanel({
   resident,
   dialogue,
@@ -552,6 +553,11 @@ function TalkPanel({
   const [question, setQuestion] = useState("");
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
+  const [aiOff, setAiOff] = useState(false);
+
+  function nextOptions(choice: DialogueChoice) {
+    setOptions(choice.next && choice.next.length > 0 ? choice.next : dialogue.choices);
+  }
 
   function choose(choice: DialogueChoice) {
     setNotice("");
@@ -559,7 +565,7 @@ function TalkPanel({
       { role: "student", text: choice.ask },
       { role: "resident", text: choice.answer },
     ]);
-    setOptions(choice.next && choice.next.length > 0 ? choice.next : dialogue.choices);
+    nextOptions(choice);
   }
 
   async function ask() {
@@ -575,6 +581,7 @@ function TalkPanel({
     });
     setBusy(false);
     if (result.ok) {
+      if (result.aiOff) setAiOff(true);
       onAdd([
         { role: "student", text },
         { role: "resident", text: result.text },
@@ -590,43 +597,84 @@ function TalkPanel({
       setQuestion("");
       return;
     }
+    if (result.choicesOnly) setAiOff(true);
     setNotice(result.error);
   }
 
+  const examples = (
+    <div className="flex flex-wrap items-center gap-1 text-sm" role="group" aria-label="예시 질문">
+      <span className="text-neutral-600">이렇게 물어볼 수도 있어요:</span>
+      {options.map((c) => (
+        <button
+          key={c.ask}
+          type="button"
+          disabled={busy}
+          className="border border-neutral-400 px-2 py-0.5 text-left text-neutral-700 disabled:opacity-50"
+          onClick={() => {
+            setQuestion(c.ask.slice(0, SURVEY_ASK_MAX_LENGTH));
+            nextOptions(c);
+          }}
+        >
+          {c.ask}
+        </button>
+      ))}
+    </div>
+  );
+
   return (
     <section className="flex flex-col gap-3 border-2 border-neutral-900 bg-white p-3" aria-label={`${resident.name}님과 이야기하기`}>
-      <h3 className="font-bold">{resident.name}님께 물어보기</h3>
+      <h3 className="font-bold">{resident.name}님과 이야기하기</h3>
       <div className="max-h-72 overflow-y-auto" tabIndex={0}>
-        {entries.length === 0 ? <p className="text-sm text-neutral-600">궁금한 것을 골라 물어보면 대화가 여기에 남아요.</p> : <TalkLog name={resident.name} entries={entries} />}
+        {entries.length === 0 ? (
+          <p className="text-sm text-neutral-600">{aiOff ? "궁금한 것을 골라 물어보면 대화가 여기에 남아요." : "궁금한 것을 우리 말로 물어보세요. 대화가 여기에 남아요."}</p>
+        ) : (
+          <TalkLog name={resident.name} entries={entries} />
+        )}
       </div>
-      <div className="flex flex-col gap-2" role="group" aria-label="질문 고르기">
-        {options.map((c) => (
-          <button key={c.ask} type="button" className="border-2 border-neutral-900 bg-yellow-100 px-3 py-2 text-left font-bold" onClick={() => choose(c)}>
-            💬 {c.ask}
-          </button>
-        ))}
-      </div>
-      <form
-        className="flex flex-wrap items-center gap-2"
-        onSubmit={(e) => {
-          e.preventDefault();
-          void ask();
-        }}
-      >
-        <label className="flex min-w-48 flex-1 flex-col gap-1 text-sm font-bold">
-          직접 물어보기 ({question.length}/{SURVEY_ASK_MAX_LENGTH})
-          <input
-            value={question}
-            maxLength={SURVEY_ASK_MAX_LENGTH}
-            onChange={(e) => setQuestion(e.target.value)}
-            placeholder="궁금한 것을 써 보세요"
-            className="border-2 border-neutral-900 px-2 py-2 text-base font-normal"
-          />
-        </label>
-        <button type="submit" disabled={busy || !question.trim()} className="self-end border-2 border-neutral-900 bg-neutral-900 px-3 py-2 font-bold text-white disabled:opacity-50">
-          {busy ? "답을 기다려요…" : "물어보기"}
-        </button>
-      </form>
+      {aiOff ? (
+        <>
+          <p className="text-sm text-neutral-700">지금은 주민이 준비된 이야기만 할 수 있어요. 아래 질문을 골라 물어보세요.</p>
+          <div className="flex flex-col gap-2" role="group" aria-label="질문 고르기">
+            {options.map((c) => (
+              <button key={c.ask} type="button" className="border-2 border-neutral-900 bg-yellow-100 px-3 py-2 text-left font-bold" onClick={() => choose(c)}>
+                💬 {c.ask}
+              </button>
+            ))}
+          </div>
+        </>
+      ) : (
+        <>
+          <form
+            className="flex flex-wrap items-end gap-2"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void ask();
+            }}
+          >
+            <label className="flex min-w-48 flex-1 flex-col gap-1 font-bold">
+              {resident.name}님께 묻고 싶은 것 ({question.length}/{SURVEY_ASK_MAX_LENGTH})
+              <textarea
+                value={question}
+                maxLength={SURVEY_ASK_MAX_LENGTH}
+                rows={2}
+                onChange={(e) => setQuestion(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+                    e.preventDefault();
+                    void ask();
+                  }
+                }}
+                placeholder="궁금한 것을 자유롭게 써 보세요. 주민의 대답을 듣고 이어서 또 물어봐요."
+                className="resize-none border-2 border-neutral-900 px-2 py-2 text-base font-normal"
+              />
+            </label>
+            <button type="submit" disabled={busy || !question.trim()} className="border-2 border-neutral-900 bg-neutral-900 px-4 py-2 font-bold text-white disabled:opacity-50">
+              {busy ? "답을 기다려요…" : "물어보기"}
+            </button>
+          </form>
+          {examples}
+        </>
+      )}
       <p role="status" aria-live="polite" className="min-h-5 text-sm font-bold text-red-700">
         {notice}
       </p>

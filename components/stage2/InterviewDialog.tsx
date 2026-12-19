@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import ResidentPortrait from "@/components/ResidentPortrait";
 import ResidentAnswer from "@/components/stage2/ResidentAnswer";
 import { CONNECTION_FALLBACK_ANSWER, historyFor, MAX_QUESTION_LENGTH, type ResidentStreamEvent } from "@/lib/interview";
-import type { InterviewMessage, Verdict } from "@/lib/store";
+import type { InterviewMessage } from "@/lib/store";
 
 export type DialogResident = {
   id: string;
@@ -18,7 +18,6 @@ type Props = {
   resident: DialogResident;
   messages: InterviewMessage[];
   onAnswered: (question: string, answer: string, fallback: boolean) => void;
-  onVerdict: (messageId: string, kind: Verdict, basis: string) => void;
   onReport: (messageId: string) => void;
   onMakeRequest: (message: InterviewMessage) => void;
   onClose: () => void;
@@ -32,7 +31,6 @@ export default function InterviewDialog({
   resident,
   messages,
   onAnswered,
-  onVerdict,
   onReport,
   onMakeRequest,
   onClose,
@@ -156,7 +154,6 @@ export default function InterviewDialog({
                   key={m.id}
                   message={m}
                   residentName={resident.name}
-                  onVerdict={(kind, basis) => onVerdict(m.id, kind, basis)}
                   onReport={() => onReport(m.id)}
                   onMakeRequest={() => onMakeRequest(m)}
                 />
@@ -171,20 +168,6 @@ export default function InterviewDialog({
               </>
             )}
           </ol>
-        </div>
-
-        <div className="flex flex-wrap gap-2" aria-label="예시 질문">
-          {resident.exampleQuestions.map((q) => (
-            <button
-              key={q}
-              type="button"
-              disabled={!!asking}
-              onClick={() => setQuestion(q)}
-              className="border border-neutral-400 px-2 py-1 text-left text-sm text-neutral-200 disabled:opacity-40"
-            >
-              {q}
-            </button>
-          ))}
         </div>
 
         <form
@@ -204,7 +187,7 @@ export default function InterviewDialog({
               onChange={(e) => setQuestion(e.target.value)}
               maxLength={MAX_QUESTION_LENGTH}
               rows={2}
-              placeholder="질문을 써 보세요"
+              placeholder="궁금한 것을 자유롭게 써 보세요. 대답을 듣고 이어서 또 물어봐요."
               className="min-w-0 flex-1 resize-none border-2 border-white bg-black px-3 py-2 text-white placeholder:text-neutral-400"
             />
             <button
@@ -224,6 +207,23 @@ export default function InterviewDialog({
             </span>
           </div>
         </form>
+
+        {resident.exampleQuestions.length > 0 && (
+          <div className="flex flex-wrap items-center gap-1 text-xs" role="group" aria-label="예시 질문">
+            <span className="text-neutral-400">이렇게 물어볼 수도 있어요:</span>
+            {resident.exampleQuestions.map((q) => (
+              <button
+                key={q}
+                type="button"
+                disabled={!!asking}
+                onClick={() => setQuestion(q)}
+                className="border border-neutral-600 px-1.5 py-0.5 text-left text-neutral-300 disabled:opacity-40"
+              >
+                {q}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
     </section>
   );

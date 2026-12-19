@@ -48,12 +48,12 @@ describe("matchFallback", () => {
 });
 
 describe("trimAnswer", () => {
-  it("3문장까지만 남긴다", () => {
-    expect(trimAnswer("하나예요. 둘이에요! 셋인가요? 넷이에요.")).toBe("하나예요. 둘이에요! 셋인가요?");
+  it("4문장까지만 남긴다", () => {
+    expect(trimAnswer("하나예요. 둘이에요! 셋인가요? 넷이에요. 다섯.")).toBe("하나예요. 둘이에요! 셋인가요? 넷이에요.");
   });
 
-  it("200자를 넘지 않는다", () => {
-    expect(trimAnswer("가".repeat(300))).toHaveLength(200);
+  it("280자를 넘지 않는다", () => {
+    expect(trimAnswer("가".repeat(400))).toHaveLength(280);
   });
 
   it("말줄임표나 숫자 속 점은 문장 끝으로 보지 않는다", () => {

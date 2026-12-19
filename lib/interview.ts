@@ -3,8 +3,8 @@ import type { NotebookRequest } from "@/lib/rules";
 
 export const MAX_QUESTION_LENGTH = 300;
 export const MAX_HISTORY = 10;
-export const MAX_ANSWER_LENGTH = 200;
-export const MAX_ANSWER_SENTENCES = 3;
+export const MAX_ANSWER_LENGTH = 280;
+export const MAX_ANSWER_SENTENCES = 4;
 export const FIRST_CHUNK_TIMEOUT_MS = 8000;
 
 export const OUT_OF_ROLE_MARK = "[역할밖]";
@@ -35,7 +35,7 @@ export function matchFallback(
   return hit ? hit.answer : fallbackDefault;
 }
 
-// 3문장 이하(기록원은 2문장), 200자 이하로 자른다. 문장 끝은 . ! ? 다음에 빈칸이나 글의 끝이 오는 곳으로 본다.
+// 4문장 이하(기록원은 2문장), 280자 이하로 자른다. 문장 끝은 . ! ? 다음에 빈칸이나 글의 끝이 오는 곳으로 본다.
 export function trimAnswer(text: string, maxSentences = MAX_ANSWER_SENTENCES): string {
   const clean = text.replace(/\s+/g, " ").trim();
   const ends = /[.!?。？](["'”’)]*)(?=\s|$)/g;
@@ -55,6 +55,28 @@ export function trimAnswer(text: string, maxSentences = MAX_ANSWER_SENTENCES): s
 export function finalizeAnswer(raw: string): { text: string; outOfRole: boolean } {
   if (raw.includes(OUT_OF_ROLE_MARK)) return { text: OUT_OF_ROLE_ANSWER, outOfRole: true };
   return { text: trimAnswer(raw), outOfRole: false };
+}
+
+// 주민이 칸·좌표를 말하거나 '무엇을 어디에 지어/세워/옮겨 달라'고 직접 지시한 글.
+// 생활 이야기에 '해결', '설치' 같은 낱말이 들어간 것만으로는 막지 않는다.
+const COORDINATE_TALK = /\(\s*\d+\s*,\s*\d+\s*\)|좌표|\d+\s*칸/;
+const BUILD_ORDER =
+  /(지어|세워|옮겨)\s*(주세요|주십시오|줘|주면|주시면|야\s*(해|돼|합|됩))|(지으|세우|옮기)(세요|십시오|라고|면\s*(돼|됩|해결))|(지으|세우|옮기)라/;
+const PLACE_ORDER = /(에|옆에|쪽에|앞에|근처에|가까이에)\s+\S+\s*(을|를)\s*(만들어|놓아|놔|두어|둬)\s*(주세요|줘|야\s*(해|돼|합|됩))/;
+
+export function hasForbiddenAnswer(text: string): boolean {
+  return COORDINATE_TALK.test(text) || BUILD_ORDER.test(text) || PLACE_ORDER.test(text);
+}
+
+// kind 1·4 주민 답의 검사 결과. retry: 해결책·위치를 말해서 한 번 다시 묻는다. null: 빈 답.
+export type AnswerCheck = { text: string; fallback: boolean } | { retry: true } | null;
+
+export function checkResidentAnswer(raw: string): AnswerCheck {
+  const final = finalizeAnswer(raw);
+  if (final.outOfRole) return { text: final.text, fallback: true };
+  if (!final.text) return null;
+  if (hasForbiddenAnswer(final.text)) return { retry: true };
+  return { text: final.text, fallback: false };
 }
 
 // 학생 화면과 서버가 주고받는 한 줄(줄마다 JSON).

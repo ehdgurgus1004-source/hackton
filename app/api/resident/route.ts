@@ -18,8 +18,8 @@ import type { ClearableKind, TerrainEdits } from "@/lib/terrainEdit";
 import { requireStudent } from "@/lib/serverAuth";
 import { isFacilityId } from "@/lib/sync";
 import {
+  checkResidentAnswer,
   FIRST_CHUNK_TIMEOUT_MS,
-  finalizeAnswer,
   looksLikePersonalNumber,
   matchFallback,
   MAX_HISTORY,
@@ -36,6 +36,7 @@ import {
   interviewPrompt,
   recorderInput,
   recorderPrompt,
+  RETRY_NOTE,
   RULE_QUESTION_INPUT,
   ruleQuestionPrompt,
   SHOW_CITY_INPUT,
@@ -49,10 +50,10 @@ import { getResidentProfile, type ResidentProfile } from "@/lib/residentProfiles
 import { surveyStepOf } from "@/lib/survey";
 import {
   checkAskLimit,
-  checkSurveyAnswer,
   closestAnswer,
   getSurveyDialogue,
   readAskUsage,
+  SURVEY_ASK_LIMIT,
   SURVEY_ASK_MAX_LENGTH,
 } from "@/lib/surveyTalk";
 import { getTerrainGrid, gridSize } from "@/lib/map";
@@ -123,64 +124,14 @@ export async function POST(request: Request) {
   const terrain = TERRAINS[profile.terrain as TerrainId];
   const fallbackText = () => matchFallback(question, profile.fallbackAnswers, profile.fallbackDefault);
 
-  const encoder = new TextEncoder();
-  const stream = new ReadableStream<Uint8Array>({
-    async start(controller) {
-      const send = (event: ResidentStreamEvent) => controller.enqueue(encoder.encode(`${JSON.stringify(event)}\n`));
-
-      if (!isLlmConfigured()) {
-        send({ type: "done", text: fallbackText(), fallback: true });
-        controller.close();
-        return;
-      }
-
-      const abort = new AbortController();
-      const onClientAbort = () => abort.abort();
-      request.signal.addEventListener("abort", onClientAbort);
-      const firstTimer = setTimeout(() => abort.abort(), FIRST_CHUNK_TIMEOUT_MS);
-      const totalTimer = setTimeout(() => abort.abort(), TOTAL_TIMEOUT_MS);
-
-      let raw = "";
-      let gotFirst = false;
-      try {
-        const system = interviewPrompt(profile, terrain, knowledgeForKind(1));
-        const input = interviewInput(profile, history, question);
-        // 조각은 서버에서 모아 최종 검사를 거친 글만 done으로 보낸다.
-        for await (const chunk of streamText({ system, input, signal: abort.signal })) {
-          if (!chunk) continue;
-          if (!gotFirst) {
-            gotFirst = true;
-            clearTimeout(firstTimer);
-          }
-          raw += chunk;
-          if (raw.includes(OUT_OF_ROLE_MARK)) break;
-          // 3문장이나 200자를 넘었으면 더 받지 않는다.
-          if (trimAnswer(raw).length < raw.replace(/\s+/g, " ").trim().length) break;
-        }
-
-        const final = finalizeAnswer(raw);
-        if (!gotFirst || !final.text) throw new Error("empty answer");
-        send({ type: "done", text: final.text, fallback: final.outOfRole });
-      } catch (error) {
-        console.error("resident interview fell back:", error instanceof Error ? error.name : "unknown");
-        send({ type: "done", text: fallbackText(), fallback: true });
-      } finally {
-        clearTimeout(firstTimer);
-        clearTimeout(totalTimer);
-        abort.abort();
-        request.signal.removeEventListener("abort", onClientAbort);
-        controller.close();
-      }
-    },
-  });
-
-  return new Response(stream, {
-    headers: {
-      "Content-Type": "application/x-ndjson; charset=utf-8",
-      "Cache-Control": "no-store",
-      "X-Accel-Buffering": "no",
-    },
-  });
+  if (!isLlmConfigured()) return doneResponse(fallbackText(), true, { aiOff: true });
+  // 서버가 다 받아 최종 검사를 거친 글만 done으로 보낸다. 글자가 찍히는 효과는 학생 화면이 만든다.
+  const answer = await askAnswer(
+    request,
+    interviewPrompt(profile, terrain, knowledgeForKind(1)),
+    interviewInput(profile, history, question),
+  );
+  return answer ? doneResponse(answer.text, answer.fallback) : doneResponse(fallbackText(), true);
 }
 
 // ── kind 0: 마을 기록원의 되묻기(9장) ─────────────────────────
@@ -262,22 +213,33 @@ async function askOnce(
   input: string,
   check: (raw: string) => string | null = checkResidentQuestion,
 ): Promise<string | null> {
+  const raw = await askRaw(request, system, input, Date.now() + TOTAL_TIMEOUT_MS);
+  return raw === null ? null : check(raw);
+}
+
+// 모델의 글을 끝까지(또는 답 길이를 넘을 때까지) 받는다. 실패, 8초 안에 첫 조각 없음, 마감 시각을 넘기면 null.
+async function askRaw(request: Request, system: string, input: string, deadline: number): Promise<string | null> {
   if (!isLlmConfigured()) return null;
+  const left = deadline - Date.now();
+  if (left <= 0) return null;
   const abort = new AbortController();
   const onClientAbort = () => abort.abort();
   request.signal.addEventListener("abort", onClientAbort);
-  const firstTimer = setTimeout(() => abort.abort(), FIRST_CHUNK_TIMEOUT_MS);
-  const totalTimer = setTimeout(() => abort.abort(), TOTAL_TIMEOUT_MS);
+  const firstTimer = setTimeout(() => abort.abort(), Math.min(FIRST_CHUNK_TIMEOUT_MS, left));
+  const totalTimer = setTimeout(() => abort.abort(), left);
   let raw = "";
   try {
     for await (const chunk of streamText({ system, input, signal: abort.signal })) {
       if (!chunk) continue;
       clearTimeout(firstTimer);
       raw += chunk;
+      if (raw.includes(OUT_OF_ROLE_MARK)) break;
+      // 답의 길이(문장 수, 글자 수)를 넘었으면 더 받지 않는다.
+      if (trimAnswer(raw).length < raw.replace(/\s+/g, " ").trim().length) break;
     }
-    return check(raw);
+    return raw || null;
   } catch (error) {
-    console.error("resident question fell back:", error instanceof Error ? error.name : "unknown");
+    console.error("resident call fell back:", error instanceof Error ? error.name : "unknown");
     return null;
   } finally {
     clearTimeout(firstTimer);
@@ -285,6 +247,19 @@ async function askOnce(
     abort.abort();
     request.signal.removeEventListener("abort", onClientAbort);
   }
+}
+
+// kind 1·4 공용: 주민의 답. 칸·좌표나 직접 해결책 지시가 들어 있으면 한 번만 다시 묻고, 그래도 걸리면 null(부른 쪽이 고정 답).
+async function askAnswer(request: Request, system: string, input: string): Promise<{ text: string; fallback: boolean } | null> {
+  const deadline = Date.now() + TOTAL_TIMEOUT_MS;
+  for (const extra of ["", RETRY_NOTE]) {
+    const raw = await askRaw(request, system, input + extra, deadline);
+    if (raw === null) return null;
+    const checked = checkResidentAnswer(raw);
+    if (!checked) return null;
+    if (!("retry" in checked)) return checked;
+  }
+  return null;
 }
 
 function doneResponse(text: string, fallback: boolean, extra?: Record<string, unknown>) {
@@ -413,8 +388,8 @@ async function showCity(request: Request, body: Record<string, unknown>) {
   return doneResponse(text, !answer, { residentId: profile.id });
 }
 
-// ── kind 4: 1단계 주민 조사에서 학생이 직접 묻는 말(14장 1-0). 선택지 대화(survey-dialogue.json)와 함께 쓴다 ──
-// 키가 없거나 실패하거나 8초를 넘기면 가장 비슷한 선택지 답이나 기본 답으로 대신한다. 모둠마다 20번까지, 4초에 한 번.
+// ── kind 4: 1단계 주민 조사에서 학생이 직접 묻는 말(14장 1-0). 학생이 이끄는 자유 대화가 중심이다 ──
+// 키가 없으면 aiOff를 알려 화면이 선택지 대화로 돌아가게 한다. 실패하거나 8초를 넘기면 가장 비슷한 선택지 답이나 기본 답. 모둠마다 60번까지, 4초에 한 번.
 async function surveyAsk(request: Request, body: Record<string, unknown>) {
   const ctx = await requireStudent();
   if (ctx instanceof Response) return ctx;
@@ -437,17 +412,18 @@ async function surveyAsk(request: Request, body: Record<string, unknown>) {
   if (!history) return jsonError(400, "요청을 읽지 못했어요.");
 
   const fixed = closestAnswer(question, dialogue);
-  if (!isLlmConfigured()) return doneResponse(fixed.text, true);
+  if (!isLlmConfigured()) return doneResponse(fixed.text, true, { aiOff: true });
 
   const usage = readAskUsage(((group.state ?? {}) as Record<string, unknown>).surveyAsk);
   const limit = checkAskLimit(usage, Date.now());
-  if (!limit.ok) return jsonError(429, limit.message);
+  // 횟수를 다 썼으면 화면이 선택지 대화로 돌아가게 알린다.
+  if (!limit.ok) return Response.json({ error: limit.message, choicesOnly: usage.count >= SURVEY_ASK_LIMIT }, { status: 429 });
   // 먼저 적어 두어 겹쳐 누르는 것을 줄인다.
   const used = { count: usage.count + 1, lastAt: new Date().toISOString() };
   const { error } = await db().rpc("merge_group_state", { p_group: group.id, p_patch: { surveyAsk: used } });
   if (error) console.error("surveyAsk save failed");
 
   const system = surveyTalkPrompt(resident, dialogue, TERRAINS[terrainId]);
-  const answer = await askOnce(request, system, surveyTalkInput(resident.name, history, question), checkSurveyAnswer);
-  return answer ? doneResponse(answer, false) : doneResponse(fixed.text, true);
+  const answer = await askAnswer(request, system, surveyTalkInput(resident.name, history, question));
+  return answer ? doneResponse(answer.text, answer.fallback) : doneResponse(fixed.text, true);
 }

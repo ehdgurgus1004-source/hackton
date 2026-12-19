@@ -1,13 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { getSurveyResidents } from "@/data/survey";
-import { OUT_OF_ROLE_ANSWER } from "@/lib/interview";
-import { checkSurveyAnswer } from "@/lib/surveyTalk";
+import { checkResidentAnswer, hasForbiddenAnswer, OUT_OF_ROLE_ANSWER } from "@/lib/interview";
 import {
   allChoices,
   checkAskLimit,
   closestAnswer,
   getSurveyDialogue,
-  hasForbiddenAnswer,
   mergeTalks,
   parseSurveyTalks,
   SURVEY_ASK_GAP_MS,
@@ -68,12 +66,36 @@ describe("고정 답 경로", () => {
     expect(closestAnswer("ㅋㅋㅋ", d)).toEqual(d.fallback);
   });
 
-  it("AI의 답은 역할 밖, 해결책, 시설 위치를 걸러 낸다", () => {
-    expect(checkSurveyAnswer("눈 오는 날엔 버스가 늦어서 마음이 급해요.")).toBe("눈 오는 날엔 버스가 늦어서 마음이 급해요.");
-    expect(checkSurveyAnswer("[역할밖]")).toBeNull();
-    expect(checkSurveyAnswer("정류장에 쉼터를 지어 주세요.")).toBeNull();
-    expect(checkSurveyAnswer("그 문제는 3칸 옆에 해결하면 돼요.")).toBeNull();
-    expect(OUT_OF_ROLE_ANSWER).toBeTruthy();
+  it("AI의 답 검사: 생활 이야기는 통과, 칸·좌표·직접 해결책 지시는 다시 묻기, 역할 밖은 고정 응답", () => {
+    const ok = "눈 오는 날엔 버스가 늦어서 마음이 급해요.";
+    expect(checkResidentAnswer(ok)).toEqual({ text: ok, fallback: false });
+    expect(checkResidentAnswer("[역할밖]")).toEqual({ text: OUT_OF_ROLE_ANSWER, fallback: true });
+    expect(checkResidentAnswer("")).toBeNull();
+    expect(checkResidentAnswer("정류장 옆에 쉼터를 지어 주세요.")).toEqual({ retry: true });
+    expect(checkResidentAnswer("그 문제는 3칸 옆이면 돼요.")).toEqual({ retry: true });
+  });
+
+  it("'해결', '설치' 같은 낱말이 든 평범한 생활 이야기는 막지 않는다", () => {
+    const lives = [
+      "그 일은 아직 해결이 안 돼서 속상해요.",
+      "작년에 집에 보일러를 설치했더니 겨울이 좀 나아졌어요.",
+      "아파트 건설 소리 때문에 아침마다 잠을 깨요.",
+      "병원이 가까이 있으면 좋겠어요. 학생들은 아플 때 어디로 가요?",
+      "엄마가 저를 차로 데려다줘요.",
+    ];
+    for (const t of lives) expect(hasForbiddenAnswer(t), t).toBe(false);
+  });
+
+  it("좌표, N칸, '~를 ~에 지어/세워/옮겨 주세요' 같은 직접 지시는 막는다", () => {
+    const orders = [
+      "(3, 4)에 병원이 있으면 좋겠어요.",
+      "집에서 2칸 안에 정류장이 있어야 해요.",
+      "학교 옆에 공원을 세워 주세요.",
+      "쓰레기장은 강 건너로 옮겨 주면 돼요.",
+      "병원을 마을 입구에 지으면 돼요.",
+      "다리 앞에 쉼터를 만들어 주세요.",
+    ];
+    for (const t of orders) expect(hasForbiddenAnswer(t), t).toBe(true);
   });
 });
 

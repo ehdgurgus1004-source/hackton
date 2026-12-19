@@ -3,7 +3,6 @@
 import dialogue from "@/data/prepared/survey-dialogue.json";
 import type { SurveyExpression } from "@/data/survey";
 import type { TerrainId } from "@/data/terrains";
-import { finalizeAnswer } from "@/lib/interview";
 
 export type DialogueChoice = {
   ask: string;
@@ -31,14 +30,6 @@ export function allChoices(choices: DialogueChoice[]): DialogueChoice[] {
   return choices.flatMap((c) => [c, ...allChoices(c.next ?? [])]);
 }
 
-// 주민이 해결책, 시설 위치, 정답을 말한 것으로 보이는 글. 자료 검사와 AI 답 검사에 같이 쓴다.
-const FORBIDDEN_WORDS = /설치|건설|해결|정답|좌표|배치|세워\s*주|지어\s*주|만들어\s*주|옮겨\s*주|\d+\s*칸|\(\s*\d+\s*,\s*\d+\s*\)/;
-const FACILITY_ACTION = /(시설|병원|정류장|학교|공원|센터|마트|가게|도서관|쉼터)\S*\s*(을|를)?\s*(지어|지으|짓|세워|세우|만들|옮기|옮겨|두면|놓으면)/;
-
-export function hasForbiddenAnswer(text: string): boolean {
-  return FORBIDDEN_WORDS.test(text) || FACILITY_ACTION.test(text);
-}
-
 function normalize(text: string): string {
   return text.replace(/[\s.,!?~…·'"“”‘’()]/g, "");
 }
@@ -58,9 +49,9 @@ export function closestAnswer(question: string, d: ResidentDialogue): { expr: Su
   return best ? { expr: best.expr, text: best.answer } : d.fallback;
 }
 
-// ── 직접 묻기 한도 ─────────────────────────────────────────
-export const SURVEY_ASK_MAX_LENGTH = 40;
-export const SURVEY_ASK_LIMIT = 20;
+// ── 직접 묻기 한도(비용 보호) ─────────────────────────────────
+export const SURVEY_ASK_MAX_LENGTH = 120;
+export const SURVEY_ASK_LIMIT = 60;
 export const SURVEY_ASK_GAP_MS = 4000;
 
 export type SurveyAskUsage = { count: number; lastAt: string | null };
@@ -75,10 +66,10 @@ export function readAskUsage(value: unknown): SurveyAskUsage {
 
 export type AskLimitCheck = { ok: true } | { ok: false; message: string };
 
-// 모둠마다 20번까지, 한 번 묻고 4초 뒤에 다음 질문을 보낼 수 있다.
+// 모둠마다 60번까지, 한 번 묻고 4초 뒤에 다음 질문을 보낼 수 있다.
 export function checkAskLimit(usage: SurveyAskUsage, now: number): AskLimitCheck {
   if (usage.count >= SURVEY_ASK_LIMIT) {
-    return { ok: false, message: `직접 묻기는 모둠마다 ${SURVEY_ASK_LIMIT}번까지 할 수 있어요. 아래 질문 선택지로 이어서 물어보세요.` };
+    return { ok: false, message: `직접 묻기는 모둠마다 ${SURVEY_ASK_LIMIT}번까지 할 수 있어요. 이제는 아래 질문을 골라 이어 가세요.` };
   }
   const last = usage.lastAt ? Date.parse(usage.lastAt) : NaN;
   if (Number.isFinite(last) && now - last < SURVEY_ASK_GAP_MS) {
@@ -125,11 +116,4 @@ export function mergeTalks(local: SurveyTalks, server: SurveyTalks): SurveyTalks
 
 export function appendTalk(list: TalkEntry[], ...entries: TalkEntry[]): TalkEntry[] {
   return [...list, ...entries].slice(-TALK_ENTRY_MAX);
-}
-
-// 모델의 답을 다듬고 검사한다. 역할 밖이거나 해결책·위치를 말했으면 null이고, 부른 쪽이 고정 답으로 대신한다.
-export function checkSurveyAnswer(raw: string): string | null {
-  const final = finalizeAnswer(raw);
-  if (final.outOfRole || !final.text || hasForbiddenAnswer(final.text)) return null;
-  return final.text;
 }
