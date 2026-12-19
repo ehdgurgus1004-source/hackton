@@ -10,6 +10,11 @@ export const Map3D = dynamic(() => import("@/components/map/Map3D"), {
   loading: () => <p className="p-6 text-center text-neutral-700">3D 지도를 세우는 중…</p>,
 });
 
+// 3D 지도 코드를 미리 받아 둔다. 처음 3D 화면이 열릴 때 '세우는 중…'을 기다리지 않게 한다.
+export function preloadMap3D(): void {
+  void import("@/components/map/Map3D").catch(() => undefined);
+}
+
 export class Map3DErrorBoundary extends Component<{ onError: () => void; children: ReactNode }, { failed: boolean }> {
   state = { failed: false };
 

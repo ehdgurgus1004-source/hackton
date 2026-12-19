@@ -43,7 +43,8 @@ export default function Portfolio3D({ terrainId, scenes }: { terrainId: TerrainI
       </div>
       {canUse3D && !broken ? (
         <div className="relative h-[min(60vh,32rem)] min-h-[20rem] border-2 border-neutral-800">
-          <Map3DErrorBoundary key={index} onError={() => setBroken(true)}>
+          {/* 장면을 바꿔도 같은 캔버스를 두고 자료만 바꾼다(다시 세우지 않는다). */}
+          <Map3DErrorBoundary onError={() => setBroken(true)}>
             <Map3D
               terrainId={terrainId}
               facilities={scene.facilities}

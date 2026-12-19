@@ -6,6 +6,7 @@ import CommentBubbles from "@/components/CommentBubbles";
 import StageGoal from "@/components/StageGoal";
 import InterviewStage, { type InterviewResidentView } from "@/components/stage2/InterviewStage";
 import Map3DButton from "@/components/map/Map3DButton";
+import { preloadMap3D } from "@/components/map/map3dLoader";
 import SocialStage from "@/components/stage1/SocialStage";
 import SurveyOverview from "@/components/stage1/SurveyOverview";
 import SurveyStage, { useSurveyData, type SurveyApi } from "@/components/stage1/SurveyStage";
@@ -94,6 +95,7 @@ export default function PlayScreen({ interviewResidents }: { interviewResidents:
   }, [login, router]);
 
   useEffect(() => (login ? startGroupSync(login) : undefined), [login]);
+  useEffect(() => preloadMap3D(), []);
 
   const survey = useSurveyData(Boolean(login) && openStage === 1);
   useEffect(() => {

@@ -10,6 +10,8 @@ import DemoReset from "@/components/teacher/DemoReset";
 import SurveyControls, { surveyStatusText, type SurveyAction } from "@/components/teacher/SurveyControls";
 import { TERRAINS } from "@/data/terrains";
 import { hasEvaluationText } from "@/lib/evaluation";
+import { nextSurveyStep } from "@/lib/survey";
+import { surveyBoard } from "@/lib/teacher";
 import type { TeacherGroupView } from "@/lib/teacherServer";
 
 type ClassInfo = { id: string; code: string };
@@ -55,8 +57,13 @@ export default function TeacherBoard() {
   const lastRaw = useRef("");
   const [deleting, setDeleting] = useState(false);
   const [deleteCode, setDeleteCode] = useState("");
+  // 단계 열기·주민 조사 단추: 누르면 화면을 먼저 바꾸고, 요청은 누른 순서대로 하나씩 보낸다.
+  const opSeq = useRef(0);
+  const pendingOps = useRef(0);
+  const opQueue = useRef<Promise<void>>(Promise.resolve());
 
   const load = useCallback(async () => {
+    const seq = opSeq.current;
     try {
       const q = selectedRef.current ? `?classId=${encodeURIComponent(selectedRef.current)}` : "";
       const res = await fetch(`/api/teacher/overview${q}`, { cache: "no-store" });
@@ -67,6 +74,8 @@ export default function TeacherBoard() {
       if (!res.ok) return;
       // 내용이 같으면 다시 그리지 않는다(지도 4개가 3초마다 다시 그려지는 것을 막는다).
       const raw = await res.text();
+      // 읽는 사이에 단추를 눌렀거나 보내는 중이면, 먼저 바꿔 둔 화면을 옛 값으로 덮지 않는다.
+      if (seq !== opSeq.current || pendingOps.current > 0) return;
       if (raw === lastRaw.current) return;
       lastRaw.current = raw;
       setOverview(JSON.parse(raw) as Overview);
@@ -107,8 +116,25 @@ export default function TeacherBoard() {
     }
   }
 
-  async function openStage(classId: string, stage: number, groupId?: string) {
-    if (await post("/api/teacher/stage", { classId, stage, groupId })) await load();
+  // 화면을 먼저 바꾸고(낙관적 갱신) 서버에 보낸다. 마지막 요청이 끝나면 바로 다시 읽어 서버 값과 맞춘다.
+  function act(path: string, body: object, optimistic: (groups: TeacherGroupView[]) => TeacherGroupView[]) {
+    opSeq.current++;
+    pendingOps.current++;
+    lastRaw.current = "";
+    setMessage("");
+    setOverview((o) => (o?.current ? { ...o, current: { ...o.current, groups: optimistic(o.current.groups) } } : o));
+    opQueue.current = opQueue.current.then(async () => {
+      const r = await teacherPost(path, body);
+      if (!r.ok) setMessage(String(r.data.error));
+      pendingOps.current--;
+      if (pendingOps.current === 0) void load();
+    });
+  }
+
+  function openStage(classId: string, stage: number, groupId?: string) {
+    act("/api/teacher/stage", { classId, stage, groupId }, (groups) =>
+      groups.map((g) => (!groupId || g.id === groupId ? { ...g, openStage: stage } : g)),
+    );
   }
 
   async function reopenRecorder(groupId: string, step: "evidence" | "map") {
@@ -118,8 +144,14 @@ export default function TeacherBoard() {
     }
   }
 
-  async function surveyAction(scope: "class" | "group", action: SurveyAction, groupId?: string) {
-    if (await post("/api/teacher/survey", { scope, groupId, action })) await load();
+  function surveyAction(scope: "class" | "group", action: SurveyAction, groupId?: string) {
+    act("/api/teacher/survey", { scope, groupId, action }, (groups) =>
+      groups.map((g) => {
+        if (g.openStage !== 1 || (scope === "group" && g.id !== groupId)) return g;
+        const step = nextSurveyStep(g.survey.step, action);
+        return { ...g, survey: { ...g.survey, step, currentName: surveyBoard(step, g.terrainId, []).currentName } };
+      }),
+    );
   }
 
   async function deleteClass(cls: ClassInfo) {

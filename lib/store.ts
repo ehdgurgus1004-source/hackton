@@ -1,8 +1,9 @@
-// 저장은 이 파일에만 둔다. 모둠 상태는 서버 API에 두고 3초마다 다시 읽는다(폴링).
+// 저장은 이 파일에만 둔다. 모둠 상태는 서버 API에 두고 3초마다 다시 읽는다(폴링). 단계·장면 신호는 1.5초마다 본다.
 // 브라우저(localStorage)에는 '누구로 들어왔는지' 표시용 정보만 남기고, 진짜 로그인은 서버의 httpOnly 쿠키다.
 import type { FacilityId } from "@/data/facilities";
 import { DEFAULT_GROUP_TERRAIN, type TerrainId } from "@/data/terrains";
 import { exampleRequests } from "@/lib/examples";
+import { seedStageScene } from "@/lib/seedState";
 import { EMPTY_EVALUATION, type Evaluation } from "@/lib/evaluation";
 import type { Landuse, NotebookRequest, PlacedFacility, RuleId, TerrainEdits } from "@/lib/rules";
 import type { Problem, RecorderStep, RecorderTurn } from "@/lib/social";
@@ -182,7 +183,12 @@ function initialGroupState(terrainId: TerrainId): GroupState {
 // - 나머지 칸은 바뀐 키만 1초 모아서 보낸다.
 // - 보낼 것이 남아 있는 동안에는 폴링 결과로 그 부분을 덮어쓰지 않는다.
 
+// 전체 상태는 3초마다 읽고, 그 사이 1.5초마다 가벼운 신호(/api/group/signal)로 단계·장면이 바뀌었는지만 본다.
+// 탭이 안 보이면 10초마다 전체만 읽는다.
 const POLL_MS = 3000;
+const SIGNAL_MS = 1500;
+const HIDDEN_POLL_MS = 10000;
+const FULL_EVERY = POLL_MS / SIGNAL_MS;
 const FLUSH_MS = 1000;
 
 type Entry = {
@@ -275,6 +281,16 @@ export function sendDemoStep(login: StudentLogin, action: "next" | "prev"): void
   if (isDemoSceneStage(stage)) {
     const scene = demoSceneStep({ groupNumber: login.groupNumber, openStage: stage, scene: readDemoScene(login), action });
     if (!scene.ok) return;
+    // 서버가 넣을 장면과 같은 예시 자료로 화면을 먼저 바꾼다. 서버가 끝나면 그 값으로 다시 맞춘다.
+    const seed = seedStageScene(login.terrainId, stage, scene.scene);
+    if (e.flushTimer) {
+      clearTimeout(e.flushTimer);
+      e.flushTimer = null;
+    }
+    e.dirty.clear();
+    e.state = { ...initialGroupState(login.terrainId), ...(seed.state as Partial<GroupState>), facilities: seed.facilities };
+    e.version++;
+    notify();
     enqueue(e, async () => {
       const r = await api("/api/group/demo-step", "POST", { action });
       if (!r.ok) handleFailure(e, r);
@@ -459,9 +475,12 @@ async function pollOnce(e: Entry): Promise<void> {
   const surveyStep = stepStale ? e.surveyStep : typeof data.surveyStep === "number" ? data.surveyStep : 0;
   const surveyMarks = Array.isArray(data.surveyMarks) ? data.surveyMarks : [];
   if (surveyStep !== e.surveyStep || JSON.stringify(surveyMarks) !== JSON.stringify(e.surveyMarks)) {
+    const stepMoved = surveyStep !== e.surveyStep;
     e.surveyStep = surveyStep;
     e.surveyMarks = surveyMarks;
     notify();
+    // 교사가 조사 자리를 넘겼으면 주민 조사 화면도 다음 폴링을 기다리지 않고 바로 다시 읽게 한다.
+    if (stepMoved && typeof window !== "undefined") window.dispatchEvent(new Event(DEMO_STEP_EVENT));
   }
   // 읽는 사이에 내가 고쳤거나 보내는 중이면 이번 결과는 버린다. 다음 폴링에서 맞춘다.
   if (version !== e.version || e.inflight > 0 || settled !== e.settled) return;
@@ -474,21 +493,52 @@ async function pollOnce(e: Entry): Promise<void> {
   if (changed || stageChanged) notify();
 }
 
-const pollers = new Map<string, { count: number; timer: ReturnType<typeof setTimeout> | null; stopped: boolean }>();
+// 가벼운 신호를 읽어 열린 단계, 조사 자리, 시연 장면이 내가 아는 값과 다른지 본다. 못 읽으면 다음 전체 읽기에 맡긴다.
+async function signalChanged(e: Entry): Promise<boolean> {
+  const r = await api("/api/group/signal", "GET");
+  if (!r.ok) return false;
+  const demoScene = (e.state as { demoScene?: unknown }).demoScene;
+  return (
+    r.data.openStage !== e.openStage ||
+    r.data.surveyStep !== e.surveyStep ||
+    (r.data.demoScene ?? null) !== (typeof demoScene === "number" ? demoScene : null)
+  );
+}
 
-// 화면이 떠 있는 동안 3초마다 서버에서 다시 읽는다. 돌려주는 함수를 부르면 멈춘다.
+type Poller = { count: number; timer: ReturnType<typeof setTimeout> | null; stopped: boolean; running: boolean; onVisible: () => void };
+const pollers = new Map<string, Poller>();
+
+// 화면이 떠 있는 동안 서버에서 다시 읽는다(전체 3초, 신호 1.5초, 안 보이면 10초). 돌려주는 함수를 부르면 멈춘다.
 export function startGroupSync(login: StudentLogin): () => void {
   const key = groupKey(login);
   let p = pollers.get(key);
   if (!p) {
-    const created = { count: 0, timer: null as ReturnType<typeof setTimeout> | null, stopped: false };
+    const e = entryOf(login);
+    let round = 0;
+    const created: Poller = { count: 0, timer: null, stopped: false, running: false, onVisible: () => undefined };
     p = created;
     pollers.set(key, created);
-    const e = entryOf(login);
     const tick = async () => {
-      await pollOnce(e);
-      if (!created.stopped) created.timer = setTimeout(tick, POLL_MS);
+      if (created.running || created.stopped) return;
+      created.running = true;
+      if (created.timer) clearTimeout(created.timer);
+      created.timer = null;
+      const hidden = typeof document !== "undefined" && document.hidden;
+      try {
+        if (hidden || round % FULL_EVERY === 0 || (await signalChanged(e))) await pollOnce(e);
+      } finally {
+        round++;
+        created.running = false;
+      }
+      if (!created.stopped) created.timer = setTimeout(tick, typeof document !== "undefined" && document.hidden ? HIDDEN_POLL_MS : SIGNAL_MS);
     };
+    created.onVisible = () => {
+      if (!document.hidden) {
+        round = 0;
+        void tick();
+      }
+    };
+    if (typeof document !== "undefined") document.addEventListener("visibilitychange", created.onVisible);
     void tick();
   }
   p.count++;
@@ -499,6 +549,7 @@ export function startGroupSync(login: StudentLogin): () => void {
     if (cur.count <= 0) {
       cur.stopped = true;
       if (cur.timer) clearTimeout(cur.timer);
+      if (typeof document !== "undefined") document.removeEventListener("visibilitychange", cur.onVisible);
       pollers.delete(key);
     }
   };

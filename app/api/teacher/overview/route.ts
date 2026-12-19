@@ -27,11 +27,9 @@ export async function GET(request: Request) {
   if (groupError) return jsonError(500, "모둠을 읽지 못했어요.");
   const rows = (groups ?? []) as TeacherGroupRow[];
   const ids = rows.map((g) => g.id);
-  const placements = await readPlacements(ids);
+  const [placements, surveyMarks, unread] = await Promise.all([readPlacements(ids), readSurveyMarks(ids), readUnreadCounts(ids)]);
   if (!placements) return jsonError(500, "배치를 읽지 못했어요.");
-  const surveyMarks = await readSurveyMarks(ids);
   if (!surveyMarks) return jsonError(500, "조사 점을 읽지 못했어요.");
-  const unread = await readUnreadCounts(ids);
   const shown = mirrorForDisplay(rows, placements, surveyMarks);
 
   return Response.json({

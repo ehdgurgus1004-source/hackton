@@ -44,15 +44,16 @@ export async function POST(request: Request) {
   if (readError) return jsonError(500, "모둠을 읽지 못했어요.");
   if (!groups || groups.length === 0) return jsonError(409, "1단계가 열린 모둠이 없어요.");
 
-  const changed: { id: string; number: number; surveyStep: number }[] = [];
   const now = new Date().toISOString();
-  for (const g of groups) {
-    const next = nextSurveyStep(surveyStepOf(g), action as SurveyAction);
-    if (next === surveyStepOf(g)) continue;
-    const { error } = await db().from("groups").update({ survey_step: next, updated_at: now }).eq("id", g.id);
-    if (error) return jsonError(500, "주민 조사를 넘기지 못했어요.");
-    changed.push({ id: g.id, number: g.number, surveyStep: next });
-  }
+  // 모둠마다 다음 자리를 먼저 정하고, 바꿀 모둠은 한꺼번에 고친다.
+  const targets = groups
+    .map((g) => ({ g, next: nextSurveyStep(surveyStepOf(g), action as SurveyAction) }))
+    .filter(({ g, next }) => next !== surveyStepOf(g));
+  const results = await Promise.all(
+    targets.map(({ g, next }) => db().from("groups").update({ survey_step: next, updated_at: now }).eq("id", g.id)),
+  );
+  if (results.some((r) => r.error)) return jsonError(500, "주민 조사를 넘기지 못했어요.");
+  const changed: { id: string; number: number; surveyStep: number }[] = targets.map(({ g, next }) => ({ id: g.id, number: g.number, surveyStep: next }));
 
   if (scope === "class" && changed.length > 0) {
     const last = changed[changed.length - 1].surveyStep;

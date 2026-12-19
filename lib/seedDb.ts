@@ -42,22 +42,23 @@ type RowsSeed = { facilities: GroupSeed["facilities"]; snapshots: GroupSeed["sna
 
 // 모둠의 시설, 장면, 대화, 코멘트를 지우고 seed의 장면과 시설을 넣는다.
 async function replaceGroupRows(client: SupabaseClient, groupId: string, seed: RowsSeed): Promise<void> {
-  for (const table of GROUP_TABLES) {
-    const { error } = await client.from(table).delete().eq("group_id", groupId);
-    if (error) fail(`${table} 지우기`, error);
-  }
-  if (seed.snapshots.length > 0) {
-    const { error } = await client
-      .from("snapshots")
-      .insert(seed.snapshots.map((s) => ({ group_id: groupId, stage: s.stage, state: s.state })));
-    if (error) fail("장면 넣기", error);
-  }
-  if (seed.facilities.length > 0) {
-    const { error } = await client.from("placements").insert(
-      seed.facilities.map((f) => ({ id: f.id, group_id: groupId, facility_id: f.type, x: f.x, y: f.y, updated_by: "seed" })),
-    );
-    if (error) fail("시설 넣기", error);
-  }
+  // 표끼리는 서로 기대지 않으므로 한꺼번에 지우고, 다 지운 뒤 장면과 시설을 한꺼번에 넣는다.
+  const deleted = await Promise.all(GROUP_TABLES.map((table) => client.from(table).delete().eq("group_id", groupId)));
+  deleted.forEach(({ error }, i) => {
+    if (error) fail(`${GROUP_TABLES[i]} 지우기`, error);
+  });
+  const [snapshots, placements] = await Promise.all([
+    seed.snapshots.length > 0
+      ? client.from("snapshots").insert(seed.snapshots.map((s) => ({ group_id: groupId, stage: s.stage, state: s.state })))
+      : null,
+    seed.facilities.length > 0
+      ? client
+          .from("placements")
+          .insert(seed.facilities.map((f) => ({ id: f.id, group_id: groupId, facility_id: f.type, x: f.x, y: f.y, updated_by: "seed" })))
+      : null,
+  ]);
+  if (snapshots?.error) fail("장면 넣기", snapshots.error);
+  if (placements?.error) fail("시설 넣기", placements.error);
 }
 
 // 시연용 가정(2)·기술(3) 장면을 넣는다. 교과(open_stage)와 읽기 전용 여부는 그대로 두고, 장면 번호는 state.demoScene에 남긴다.
